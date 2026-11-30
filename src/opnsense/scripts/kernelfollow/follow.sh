@@ -143,10 +143,22 @@ val() {
 # Nothing registered is the usual state of a machine this plugin was only installed on: no kernel is
 # read, nothing is logged, and cron's tick costs one directory listing. PINONLY=1 answers 3 then,
 # nothing needs the fall-back: its 0 would say that it armed it ("the fall-back alone", below).
+#
+# A DRY RUN GOES ON (2026-11-30). It is the page's Check, and until then it ended here too, with no
+# output at all: on an XGS 3300 whose octep.ko os-xgs-npu's own follower follows, right after the
+# update to OPNsense 26.7.10, Check showed nothing while the page's status listed octep.ko as matching
+# the new kernel. A DRY run with nothing registered reads the kernel to follow, says that nothing is
+# registered here and what follows each of os-xgs-npu's modules (project_said, below), and logs none
+# of it: it is an answer to whoever asked, not an event. Nor does it say what would become of a
+# fall-back to kernel.old this plugin set for a module registered before (unpin_old_kernel, below):
+# a whole run with nothing registered ends above and does nothing to it, so a Check that said it
+# would cancel it would say so at every press while the mark stayed.
 set -- "${CONFD}"/*.conf
+NONE=0
 if [ ! -f "$1" ]; then
 	[ "${PINONLY}" = 1 ] && exit 3
-	exit 0
+	[ "${DRY}" = 1 ] || exit 0
+	NONE=1
 fi
 
 # NOTHING TO DO IS SAID ONCE, as os-xgs-npu's follower has said it since 2026-10-28. The cron entry
@@ -222,7 +234,11 @@ else
 	WHERE="${KERNEL}"
 fi
 if [ -z "${TARGET}" ]; then
-	warn "cannot read a kernel version from a staged set or from ${KERNEL}; nothing to follow"
+	if [ "${NONE}" = 1 ]; then
+		echo "cannot read a kernel version from a staged set or from ${KERNEL}; nothing to follow" >&2
+	else
+		warn "cannot read a kernel version from a staged set or from ${KERNEL}; nothing to follow"
+	fi
 	[ "${PINONLY}" = 1 ] && exit 1
 	exit 0
 fi
@@ -257,11 +273,12 @@ done
 if [ "${FORCE}" != 1 ] && [ "${WORK}" = 0 ] && [ "$(/bin/cat "${SAID}" 2>/dev/null)" = "${SAYING}" ]; then
 	quiet=1
 fi
+[ "${NONE}" = 1 ] && quiet=1
 
 note "kernel to follow: ${TARGET} (${WHERE})"
 note "kernel running  : ${RUNNING}"
 
-/bin/mkdir -p "${STATE}/results" "${STATE}/build" 2>/dev/null
+[ "${DRY}" = 1 ] || /bin/mkdir -p "${STATE}/results" "${STATE}/build" 2>/dev/null
 
 # What happened to one module, for the page: KEY=value lines, rewritten at every run.
 #
@@ -740,8 +757,9 @@ done
 # longer needed - only once the kernel to follow is /boot/kernel itself, not a set still waiting:
 # read from /boot, or since 2026-11-06 a staged set the update has applied during the run (in_boot).
 # Decided by those modules alone (critical_match) since 2026-10-30; a DRY run, which builds nothing,
-# still says what a run that succeeds would do.
-if in_boot; then
+# still says what a run that succeeds would do - where something is registered: with nothing
+# registered a whole run never comes here (A DRY RUN GOES ON, above).
+if [ "${NONE}" = 0 ] && in_boot; then
 	if [ "${DRY}" = 1 ]; then
 		[ "${FAILED}" = 0 ] && unpin_old_kernel
 	elif critical_match; then
@@ -789,5 +807,34 @@ prune() {
 prune
 
 [ "${WORK}" = 1 ] || said
+
+# What follows os-xgs-npu's modules, on a DRY run (2026-11-30): where its own follower is installed
+# it follows octep.ko and npuep.ko, and this plugin leaves them to it (BESIDE os-xgs-npu, above), so
+# the Check says of each what status.py shows - its stamp against the kernel to follow - and that it
+# is left to that follower. Only what the stamp says: whether that follower rebuilds it before the
+# reboot, or sends the boot to kernel.old, is its own judgement - not across a major release, not
+# for a module built for neither kernel, not where the system disk would have no driver - and this
+# does not read it. Said on the screen only, as the rest of a DRY run where nothing is registered.
+project_said() {
+	[ -f "${PROJECT}" ] || return 0
+	for pm in ${PROJECT_MODULES}; do
+		[ -f "${pm}" ] || continue
+		ps=$(/bin/cat "${pm}.kernel" 2>/dev/null || true)
+		echo "${pm##*/}: ${pm}, followed by os-xgs-npu's own follower here"
+		echo "  stamp: ${ps:-<none>}"
+		if [ "${ps}" = "${TARGET}" ]; then
+			echo "  matches the kernel to follow"
+		elif [ -n "${ps}" ]; then
+			echo "  stamped for another kernel than the one to follow; left to os-xgs-npu's follower"
+		else
+			echo "  no stamp beside it, so the kernel it is built for is not known here;" \
+			    "left to os-xgs-npu's follower"
+		fi
+	done
+}
+if [ "${DRY}" = 1 ]; then
+	[ "${NONE}" = 1 ] && echo "no module is registered with this plugin (${CONFD} holds no .conf)"
+	project_said
+fi
 [ "${DRY}" = 1 ] && note "DRY=1 - nothing changed"
 exit "${FAILED}"

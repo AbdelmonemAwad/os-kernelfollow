@@ -819,5 +819,129 @@ class Status(Follower):
                                      'at': self.T})
 
 
+class Check(Follower):
+    """The page's Check - DRY=1 - on a host where nothing is registered with this plugin (2026-11-30).
+    Until then it printed nothing there: on an XGS 3300 whose octep.ko os-xgs-npu's own follower follows,
+    right after an update of OPNsense, the page showed no answer at all. It says now that nothing is
+    registered, the kernel to follow and, where os-xgs-npu's follower is installed, each of its modules
+    against that kernel - on the screen only, while the five-minute run stays one directory listing. Only
+    what the stamp says of those modules, and nothing of what that follower would do with the boot; and
+    nothing of a fall-back to kernel.old this plugin set for a module registered before, which a whole
+    run with nothing registered leaves as it is."""
+
+    def os_xgs_npu(self, stamp):
+        """os-xgs-npu installed, its octep.ko stamped for the kernel given - or with no stamp, for None"""
+        self.write('octep/kernel-follow.sh', '# os-xgs-npu is installed\n')
+        self.write('boot/modules/octep.ko', 'ELF octep\n')
+        if stamp is not None:
+            self.write('boot/modules/octep.ko.kernel', stamp + '\n')
+
+    def check(self):
+        rc, out, _ = self.follow(DRY='1')
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def assertChangedNothing(self, state=()):
+        self.assertEqual(self.read('log'), '', 'it logged')
+        self.assertEqual(self.lines('nextboot.calls'), [], 'it touched nextboot')
+        self.assertEqual(self.lines('fetch.calls'), [], 'it fetched sources')
+        self.assertEqual(self.lines('make.calls'), [], 'it built a module')
+        self.assertEqual(sorted(os.listdir(self.path('state'))), sorted(state), 'it wrote into its state')
+
+    def test_os_xgs_npu_s_module_matching_the_kernel_to_follow_is_said_to(self):
+        self.os_xgs_npu(NEXT)
+        out = self.check()
+        self.assertIn('no module is registered with this plugin', out)
+        self.assertIn('kernel to follow: %s (%s)' % (NEXT, self.path('boot/kernel/kernel')), out)
+        self.assertIn('octep.ko: %s, followed by os-xgs-npu\'s own follower here' %
+                      self.path('boot/modules/octep.ko'), out)
+        self.assertIn('  stamp: ' + NEXT, out)
+        self.assertIn('  matches the kernel to follow', out)
+        self.assertTrue(out.rstrip().endswith('DRY=1 - nothing changed'), out)
+        self.assertChangedNothing()
+
+    def test_os_xgs_npu_s_module_stamped_for_the_kernel_before_is_said_to_be_left_to_its_follower(self):
+        self.os_xgs_npu(OLD)
+        out = self.check()
+        self.assertIn("  stamp: %s\n  stamped for another kernel than the one to follow; left to os-xgs-npu's "
+                      'follower\n' % OLD, out)
+        self.assertNotIn('matches the kernel to follow', out)
+        # what that follower does with the boot is its own judgement, and not read here
+        self.assertNotIn('kernel.old', out)
+        self.assertChangedNothing()
+
+    def test_across_a_major_release_no_boot_to_kernel_old_is_promised(self):
+        # 26.1 to 26.7: the module built for FreeBSD 14.3, the kernel to follow 15.1 - os-xgs-npu's
+        # follower sends no boot to kernel.old across a major release
+        self.os_xgs_npu(OLD14)
+        out = self.check()
+        self.assertIn("  stamped for another kernel than the one to follow; left to os-xgs-npu's follower", out)
+        self.assertNotIn('kernel.old', out)
+        self.assertChangedNothing()
+
+    def test_a_module_with_no_stamp_is_not_said_to_be_built_for_another_kernel(self):
+        self.os_xgs_npu(None)
+        out = self.check()
+        self.assertIn("  stamp: <none>\n  no stamp beside it, so the kernel it is built for is not known here; "
+                      "left to os-xgs-npu's follower\n", out)
+        self.assertNotIn('another kernel', out)
+        self.assertChangedNothing()
+
+    def test_a_fall_back_this_plugin_set_before_is_neither_said_nor_logged(self):
+        # the last registration taken away while this plugin's marks of a fall-back were set: a whole run
+        # with nothing registered does nothing to them, and the Check promises nothing either
+        self.write('state/pinned', OLD + '\n')
+        self.write('run/kernelfollow.armed', '%s|%s\n' % (NEXT, BOOTED))
+        for stamp in (NEXT, OLD):
+            self.os_xgs_npu(stamp)
+            out = self.check()
+            self.assertNotIn('fall-back', out)
+            self.assertNotIn('would cancel', out)
+            self.assertNotIn('would leave', out)
+            self.assertChangedNothing(state=['pinned'])
+            self.assertEqual(self.read('run/kernelfollow.armed'), '%s|%s\n' % (NEXT, BOOTED))
+        rc, out, _ = self.follow()
+        self.assertEqual((rc, out), (0, ''))
+        self.assertChangedNothing(state=['pinned'])
+
+    def test_a_kernel_it_cannot_read_with_nothing_registered_is_said_and_not_logged(self):
+        os.remove(self.path('boot/kernel/kernel'))
+        out = self.check()
+        self.assertIn('cannot read a kernel version from a staged set or from %s; nothing to follow' %
+                      self.path('boot/kernel/kernel'), out)
+        self.assertChangedNothing()
+
+    def test_a_kernel_still_staged_is_the_one_it_is_checked_against(self):
+        self.os_xgs_npu(NEXT)
+        newer = 'FreeBSD 15.1-RELEASE-p7 stable/26.7-n284337-9d35d0d196e4 SMP'
+        self.stage(newer)
+        out = self.check()
+        self.assertIn('kernel to follow: %s (staged, waiting to be applied)' % newer, out)
+        self.assertIn('stamped for another kernel than the one to follow', out)
+        self.assertChangedNothing()
+
+    def test_without_os_xgs_npu_it_says_that_nothing_is_registered(self):
+        out = self.check()
+        self.assertIn('no module is registered with this plugin (%s holds no .conf)' % self.path('confd'), out)
+        self.assertNotIn('octep.ko', out)
+        self.assertChangedNothing()
+
+    def test_the_five_minute_run_with_nothing_registered_still_reads_no_kernel_and_says_nothing(self):
+        self.os_xgs_npu(OLD)
+        rc, out, _ = self.follow(TICK='1')
+        self.assertEqual((rc, out), (0, ''))
+        self.assertChangedNothing()
+
+    def test_with_a_module_registered_os_xgs_npu_s_are_said_after_it(self):
+        self.os_xgs_npu(NEXT)
+        self.register('net', OLD)
+        out = self.check()
+        self.assertNotIn('no module is registered', out)
+        self.assertLess(out.index('DRY=1 - would rebuild it for the kernel to follow'),
+                        out.index("octep.ko: %s, followed by os-xgs-npu's own follower here" %
+                                  self.path('boot/modules/octep.ko')))
+        self.assertIn('  matches the kernel to follow', out)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -82,7 +82,9 @@ Rebuilds an out-of-tree FreeBSD kernel module for the kernel an OPNsense update 
   running and the one the next boot takes, each module against it and what the last run did with
   it, the sources on disk, ~~the last run~~ the output of the last **Follow now** (in a tab of its
   own, called Last run until 2026-10-29 although nothing else wrote to it), **Check** (what a run
-  would do) and **Follow now**.
+  would do - and, where nothing is registered, the kernel to follow and each of os-xgs-npu's modules
+  against it, since 2026-11-30: until then it said nothing there, measured on an XGS 3300 just
+  updated to OPNsense 26.7.10) and **Follow now**.
 
 A plugin registers its module with one file in `/usr/local/etc/kernelfollow.d/` -
 [docs/registering.md](docs/registering.md).
