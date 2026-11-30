@@ -13,6 +13,11 @@ follower.
 Plugin Changelog
 ================
 
+1.0.7
+
+* Check: an answer where nothing is registered, os-xgs-npu's modules
+  listed
+
 1.0.6
 
 * the page's Last run column shows the last run of os-xgs-npu's own
