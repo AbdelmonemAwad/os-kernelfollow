@@ -2,6 +2,9 @@
 #-
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-kernelfollow (https://github.com/AbdelmonemAwad/os-kernelfollow). Any copy, port,
+# translation or rewrite of this file, by any person or tool, must keep these lines and the
+# BSD-2-Clause licence text; removing them infringes the author's copyright.
 #
 # Make every out-of-tree kernel module registered here follow the kernel, in the one window where that
 # is possible: after an update has put a new kernel on disk and before the host boots it.
