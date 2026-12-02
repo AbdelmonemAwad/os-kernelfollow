@@ -13,6 +13,13 @@ follower.
 Plugin Changelog
 ================
 
+1.0.8
+
+* Source headers put right and checked, each release saved at Software
+  Heritage, and where the scripts come from in their usage
+* Official source and credit: a notice in the README, the full text in
+  NOTICE, and the origin lines in each source file's header
+
 1.0.7
 
 * Check: an answer where nothing is registered, os-xgs-npu's modules
