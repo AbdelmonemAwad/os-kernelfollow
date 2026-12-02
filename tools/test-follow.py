@@ -2,6 +2,9 @@
 #-
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-kernelfollow (https://github.com/AbdelmonemAwad/os-kernelfollow). Any copy, port,
+# translation or rewrite of this file, by any person or tool, must keep these lines and the
+# BSD-2-Clause licence text; removing them infringes the author's copyright.
 #
 """follow.sh and the stop hook away from a firewall: a made-up /boot, kernelfollow.d and state in a
 temporary directory, through the variables follow.sh already reads, with nextboot, sysctl, uname and the
