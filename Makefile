@@ -6,7 +6,7 @@
 # BSD-2-Clause licence text; removing them infringes the author's copyright.
 #
 PLUGIN_NAME=		kernelfollow
-PLUGIN_VERSION=		1.0.7
+PLUGIN_VERSION=		1.0.8
 PLUGIN_COMMENT=		Rebuild out-of-tree kernel modules before the update reboots
 PLUGIN_MAINTAINER=	eg2@live.com
 
