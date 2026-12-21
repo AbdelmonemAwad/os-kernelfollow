@@ -777,8 +777,8 @@ fi
 # ---------------------------------------------------------------- the sources of kernels gone by
 
 # Once the new kernel has proven itself - it is the one running, every module followed matches it and
-# is attached where its registration names a sysctl, and the boot is SETTLE old (a day by default; the
-# owner's condition for os-xgs-npu, 2026-10-21) - the sources of other kernels go: this plugin's pool
+# is attached where its registration names a sysctl, and the boot is SETTLE old (a day by default;
+# os-xgs-npu's condition since 2026-10-21) - the sources of other kernels go: this plugin's pool
 # always, the extracted trees in /usr/src-* only where os-xgs-npu is not installed (its follower prunes
 # them by the same rule there). The running kernel's own sources always stay.
 prune() {
