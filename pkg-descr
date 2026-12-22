@@ -15,7 +15,9 @@ Plugin Changelog
 
 1.0.9
 
-* Wording: signing and the pruning rule stated without naming a person
+* Comments only: what the pruning of old kernels' sources waits on, and
+  how a release is signed, said in the code's own terms; the follower
+  works as before
 
 1.0.8
 
