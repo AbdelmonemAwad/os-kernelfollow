@@ -13,6 +13,12 @@ follower.
 Plugin Changelog
 ================
 
+1.0.9
+
+* Comments only: what the pruning of old kernels' sources waits on, and
+  how a release is signed, said in the code's own terms; the follower
+  works as before
+
 1.0.8
 
 * Every source file names where it comes from and carries the project's
