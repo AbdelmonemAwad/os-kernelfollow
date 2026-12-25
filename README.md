@@ -34,12 +34,16 @@
 
 Rebuilds an out-of-tree FreeBSD kernel module for the kernel an OPNsense update installs, before the reboot, and holds the reboot until it is built - so a driver outside OPNsense's own repository is there on the next boot.
 
-> ~~**Planned - nothing here runs yet.** This repository was opened on 2026-10-22 to hold
-> Kernel Follower as a plugin of its own. No code has been written or moved into it, and there is no
-> release.~~
+> **1.0.9, the latest (2026-12-22).** 1.0.8 and 1.0.9 change comments and source headers only. 1.0.7
+> (2026-11-30) gives the page's **Check** an answer where nothing is registered, 1.0.6 (2026-11-22) the last
+> run of os-xgs-npu's own modules on the page, and 1.0.5 (2026-11-18) a JSON status for each module from
+> `status.py`; since 1.0.4 (2026-11-07) an update is installed only as signed. Each release's notes say what
+> it was tried on ([releases](https://github.com/AbdelmonemAwad/os-kernelfollow/releases)); the trials on
+> the appliances are under [What is tested](#what-is-tested).
 >
-> ~~**Written, not released (2026-10-22).** The code is here; there is no release, and it has not been
-> installed on an appliance yet. What was run is listed under [What is tested](#what-is-tested).~~
+> **1.0.3 (2026-11-06):** the fall-back to kernel.old armed first at every orderly reboot, without
+> waiting for another run's lock, let go once the rebuilt module matches, and never sent to a kernel.old
+> of another FreeBSD major release. Tested before the release on the first XGS 3300 and the XGS 136.
 >
 > **1.0.2 (2026-10-30):** the fall-back to kernel.old for a module the network needs is armed
 > before its rebuild starts and held at every boot until the module matches, not only after a
@@ -47,13 +51,14 @@ Rebuilds an out-of-tree FreeBSD kernel module for the kernel an OPNsense update 
 > OPNsense 26.7.7 and on an XGS 3300 on OPNsense 26.7.8; what ran and what did not is under
 > [What is tested](#what-is-tested).
 >
-> **1.0.1 (2026-10-30):** quiet logs, sources fetched with room checked and failed fetches held back, a Check that never waits, kernel.old kept while os-xgs-npu's module needs it, and a page that asks once a refresh. ~~Tested in qemu on OPNsense 26.7.7 before the release; see~~ Tested in part before the
-> release, in qemu on OPNsense 26.7.7 from the branch that became it; what ran and what did not
-> is under [What is tested](#what-is-tested).
+> **1.0.1 (2026-10-30):** quiet logs, sources fetched with room checked and failed fetches held
+> back, a Check that never waits, kernel.old kept while os-xgs-npu's module needs it, and a page
+> that asks once a refresh. Tested in part before the release, in qemu on OPNsense 26.7.7 from the
+> branch that became it; what ran and what did not is under [What is tested](#what-is-tested).
 >
 > **1.0.0, the first release (2026-10-25).** Installed and its page opened on an XGS 3300 (OPNsense
-> 26.7.7) before the release; ~~no real kernel update has been followed yet~~ - since, on 2026-10-29 in
-> qemu, it has followed two updates and a major upgrade (see [What is tested](#what-is-tested)).
+> 26.7.7) before the release; on 2026-10-29, in qemu, it followed two updates and a major upgrade (see
+> [What is tested](#what-is-tested)).
 > Updated from XGS: Updates when os-xgs-npu is installed, or by its own self-update - see
 > [Updates](#updates).
 
@@ -78,26 +83,26 @@ Rebuilds an out-of-tree FreeBSD kernel module for the kernel an OPNsense update 
   machine), and cron every five minutes.
   With nothing registered each of these is a directory listing; with nothing to do, the log hears
   so once a boot and again when something changes, not at every tick (since 2026-10-29);
-- **for a module the network needs** (`CRITICAL=yes`), ~~when it cannot be rebuilt,~~ sends the next
-  boot to `/boot/kernel.old`, which the installed module matches, with `nextboot -k` - one shot -
-  before a rebuild for a new kernel starts, and again on the first run of every boot until the
-  module matches, so that a reboot in the middle of a long download still comes up with the module
-  it can load (since 1.0.2, 2026-10-30; until then only once a rebuild had failed, and for one
-  boot); and cancels that itself as soon as every module the network needs is rebuilt, whatever
-  the others did - since 2026-11-06 also when the run began while the new kernel was still a
-  staged set. Never across a FreeBSD major release (since 2026-11-06): after a major upgrade - 26.1
-  to 26.7 is FreeBSD 14.3 to 15.1 - `kernel.old` is the old release's kernel, and FreeBSD does not
-  support a userland newer than its kernel, so there the next boot takes `/boot/kernel`, without
-  the module if it could not be rebuilt for it;
+- **for a module the network needs** (`CRITICAL=yes`), sends the next boot to `/boot/kernel.old`,
+  which the installed module matches, with `nextboot -k` - one shot - before a rebuild for a new
+  kernel starts, and again on the first run of every boot until the module matches, so that a reboot
+  in the middle of a long download still comes up with the module it can load (since 1.0.2,
+  2026-10-30; until then only once a rebuild had failed, and for one boot); and cancels that itself
+  as soon as every module the network needs is rebuilt, whatever the others did - since 2026-11-06
+  also when the run began while the new kernel was still a staged set. Never across a FreeBSD major
+  release (since 2026-11-06): after a major upgrade - 26.1 to 26.7 is FreeBSD 14.3 to 15.1 -
+  `kernel.old` is the old release's kernel, and FreeBSD does not support a userland newer than its
+  kernel, so there the next boot takes `/boot/kernel`, without the module if it could not be rebuilt
+  for it;
 - **removes the sources of kernels no longer run** once the new kernel has run a day (a setting),
   with every module matching it and attached;
 - **System: Kernel Follower** (XGS: Kernel Follower when os-xgs-npu is installed): the kernel
-  running and the one the next boot takes, each module against it and what the last run did with
-  it, the sources on disk, ~~the last run~~ the output of the last **Follow now** (in a tab of its
-  own, called Last run until 2026-10-29 although nothing else wrote to it), **Check** (what a run
-  would do - and, where nothing is registered, the kernel to follow and each of os-xgs-npu's modules
-  against it, since 2026-11-30: until then it said nothing there, measured on an XGS 3300 just
-  updated to OPNsense 26.7.10) and **Follow now**.
+  running and the one the next boot takes, each module against it and what the last run did with it,
+  the sources on disk, the output of the last **Follow now** (in a tab of its own, called Last run
+  until 2026-10-29 although nothing else wrote to it), **Check** (what a run would do - and, where
+  nothing is registered, the kernel to follow and each of os-xgs-npu's modules against it, since
+  2026-11-30: until then it said nothing there, seen on the second XGS 3300 just updated to OPNsense
+  26.7.10) and **Follow now**.
 
 A plugin registers its module with one file in `/usr/local/etc/kernelfollow.d/` -
 [docs/registering.md](docs/registering.md).
@@ -109,16 +114,19 @@ entry and the upgrade and stop hooks), made to serve any module. os-xgs-npu has 
 its follower still runs where it is installed, for its own two modules. So while it is installed
 this plugin:
 
-- leaves `octep.ko` and `npuep.ko` to it, and only shows them;
-- touches `nextboot` only to cancel a fall-back it set itself, ~~never one os-xgs-npu set~~ and not
-  while `octep.ko` or `npuep.ko` is built for another kernel than the one to follow: `nextboot`
-  holds one fall-back for the whole host, and os-xgs-npu sets the same one, so cancelling this
-  plugin's could cancel os-xgs-npu's (since 2026-10-29). The other way round: os-xgs-npu's follower
-  clears `nextboot` once it has rebuilt its own module, so a fall-back armed here for a module of
-  another plugin, registered with `CRITICAL=yes` and still being rebuilt then, goes with it. Until
-  2026-11-06 it stayed gone until the next boot armed it again; since then the stop hook of an
-  orderly reboot arms it again, on its own and waiting for no lock, before its run and once more
-  after it. No published plugin registers such a module (found in review, 2026-10-30);
+- leaves `octep.ko` and `npuep.ko` to it, and only shows them: their stamps against the kernel to
+  follow and what that follower's last run did with each, read from its own record,
+  `/var/db/os-xgs-npu/kernel-follow.result` - in `status.py`'s JSON since 1.0.5 (2026-11-18), which
+  gives the same for each module registered here, and on the page since 1.0.6 (2026-11-22);
+- touches `nextboot` only to cancel a fall-back it set itself, and not while `octep.ko` or
+  `npuep.ko` is built for another kernel than the one to follow: `nextboot` holds one fall-back for
+  the whole host, and os-xgs-npu sets the same one, so cancelling this plugin's could cancel
+  os-xgs-npu's (since 2026-10-29). The other way round: os-xgs-npu's follower clears `nextboot` once
+  it has rebuilt its own module, so a fall-back armed here for a module of another plugin,
+  registered with `CRITICAL=yes` and still being rebuilt then, goes with it. Until 2026-11-06 it
+  stayed gone until the next boot armed it again; since then the stop hook of an orderly reboot arms
+  it again, on its own and waiting for no lock, before its run and once more after it. No published
+  plugin registers such a module (found in review, 2026-10-30);
 - leaves the extracted kernel sources in `/usr/src-*` for os-xgs-npu to remove.
 
 When os-xgs-npu hands its modules over is settled in os-xgs-npu; nothing here changes it.
@@ -177,8 +185,8 @@ of os-xgs-npu on it. Its WAN reached the internet. A small test module, `kfhello
 On a third machine in qemu the same day: the nano image of OPNsense 26.1.6, kernel 14.3-RELEASE-p10,
 its `/var/log` moved onto the disk (System: Settings: Miscellaneous) so that the log of every boot
 stayed. Kernel Follower 1.0.0 was installed by hand from its release - the source GitHub serves for
-the tag, with its `install/install.sh`, as [Installation](#installation) says (the package is built
-for 26.7's FreeBSD 15) - and `kfhello` registered and built for the running kernel.
+the tag, with its `install/install.sh` (the package is built for 26.7's FreeBSD 15) - and `kfhello`
+registered and built for the running kernel.
 
 - **An update.** The page's Update took it to 26.1.11 (14.3-RELEASE-p16) and rebooted it. After the
   reboot the module was stamped for p16, the p10 build kept as `.prev`, and it loaded.
@@ -197,15 +205,6 @@ for 26.7's FreeBSD 15) - and `kfhello` registered and built for the running kern
   by itself, and Kernel Follower ran at 18:47:53 - not a five-minute mark - read the newly installed
   p16 `/boot/kernel/kernel`, built and installed the module by 18:48:48, and the machine then
   rebooted: the stop script at the update's reboot rebuilt it.
-
-Not tested: ~~installing it, the page in a browser~~ (both on 2026-10-25, above), ~~a real kernel
-update (fetch over the network, the hooks~~ on 2026-10-29 in qemu, above; ~~a staged set, which a
-major upgrade leaves, not yet)~~ (on 2026-10-29 in qemu, above), ~~`nextboot` itself, pruning, the
-package (built by `tools/make-package.sh`, added with pkg), and an install on a plain OPNsense,
-without os-xgs-npu~~ (all on 2026-10-29 in qemu, above). ~~Which of the stop script and the
-five-minute cron rebuilt the module during an update, as against a major upgrade, is not shown: the
-system log of that boot did not survive the reboot.~~ It was the stop script: measured on the 26.1
-machine with `/var/log` on the disk, 2026-10-29 (above).
 
 1.0.1's branch, run on 2026-10-29 in qemu on OPNsense 26.7.7, before its release commit: the
 boot's log lines written once - 5 on the first run, 0 on the second; the room checked before
@@ -300,28 +299,55 @@ Not run for 1.0.3: a real major upgrade from 26.1 (the major-release rule was ru
 kernel file), a reboot into kernel.old (each fall-back was read in `/boot/nextboot.conf` and cleared
 before any restart), and the rebuilt module landing after the first look (by the tests only).
 
+1.0.5 to 1.0.7, before each release, as their notes give it: 1.0.5's `status.py` and `follow.sh` on the
+second XGS 3300 (vendor version 22, OPNsense 26.7.9), os-xgs-npu's `octep.ko` given as installed and
+matching its kernel, with its kept build and its follower's last result; 1.0.6 on the second XGS 3300 and
+the XGS 136 with os-xgs-npu, the module's last run in the status and read by the installed page; 1.0.7 on
+the XGS 136 after its update to OPNsense 26.7.10, the release's **Check** from its own tree giving the new
+kernel to follow and `npuep.ko`, followed by os-xgs-npu, matching it, with nothing written. 1.0.5's records
+of a module registered with this plugin were not tried on an appliance; `tools/test-follow.py` holds
+them. 1.0.8 and 1.0.9 change comments and source headers only; the checks passed for each.
+
 ## Installation
 
-It is not in the OPNsense plugin repository, so there is no `pkg install os-kernelfollow`.
+It is not in the OPNsense plugin repository, so there is no `pkg install os-kernelfollow`. Install one
+of its signed [releases](https://github.com/AbdelmonemAwad/os-kernelfollow/releases):
 
-**From a checkout** of this repository, on the firewall, as root:
+- **From XGS: Updates**, where [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu) is
+  installed: its *Plugins* tab lists the plugin with its latest release, and **Install** takes that
+  release only as signed with the project's release key, and runs the installer it carries.
+- **By hand**, anywhere else: take three files of the latest release - `os-kernelfollow-<tag>.tar.gz`,
+  `release.json` and `release.json.sig` - and the release key's public half,
+  `xgs-release-key-13ed7f86.pub`, from this repository's
+  `src/opnsense/scripts/kernelfollow/release-keys/` (its fingerprint is on
+  [Is your copy official?](https://npuforge.org/official/#signed-releases)). In the folder that holds
+  them, as root:
 
-```sh
-sh install/install.sh
-```
+  ```sh
+  openssl pkeyutl -verify -pubin -inkey xgs-release-key-13ed7f86.pub -rawin -in release.json -sigfile release.json.sig
+  sha256 os-kernelfollow-<tag>.tar.gz
+  tar -xzf os-kernelfollow-<tag>.tar.gz -C /root
+  sh /root/os-kernelfollow-<tag>/install/install.sh
+  ```
 
-It copies `src/` onto `/usr/local` (the cron entry and the upgrade and stop hooks with it), checks
-the PHP with `php -l` and the Python with `py_compile`, puts the page in the menu (`place-menu.sh`:
-XGS with os-xgs-npu, System without) and records the commit for the self-update. Safe to run again:
-the settings in config.xml are kept. Archives of kernel sources in `kernel-sources/` beside the
-checkout are copied into the pool, so a machine without internet can build.
-`sh install/uninstall.sh` removes the plugin and keeps the registrations, the modules and the
-sources.
+  Run the last two lines only when OpenSSL answers "Signature Verified Successfully" and `sha256`
+  prints the digest that `release.json` gives as `sha256` - the checks an update makes.
+- **From the release's package** - below.
+
+The installer copies `src/` onto `/usr/local` (the cron entry and the upgrade and stop hooks with it),
+checks the PHP with `php -l` and the Python with `py_compile`, puts the page in the menu
+(`place-menu.sh`: XGS with os-xgs-npu, System without) and records the commit for the self-update. Safe
+to run again: the settings in config.xml are kept. Archives of kernel sources in a `kernel-sources/`
+folder in the tree it runs from are copied into the pool, so a machine without internet can build.
+The `install/uninstall.sh` of the tree installed, `sh /root/os-kernelfollow-<tag>/install/uninstall.sh`,
+removes the plugin and keeps the registrations, the modules and the sources.
 
 **From a release's package.** A release carries `os-kernelfollow-<version>.pkg` and `SHA256SUMS`,
-built by `tools/make-package.sh` in the release workflow; ~~installing it has not been tested yet~~
-it was installed with `pkg add` on a plain OPNsense 26.7 on 2026-10-29 - see
-[What is tested](#what-is-tested). Check it and read it before adding it, as root:
+built by `tools/make-package.sh` in the release workflow; it was installed with `pkg add` on a plain
+OPNsense 26.7 on 2026-10-29 - see [What is tested](#what-is-tested). The release key does not sign the
+package; GitHub signs it as a file of the release, and
+`gh release verify-asset <tag> os-kernelfollow-<version>.pkg -R AbdelmonemAwad/os-kernelfollow` checks
+it. Check it and read it before adding it, as root:
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -330,8 +356,13 @@ pkg add os-kernelfollow-*.pkg
 ```
 
 `pkg delete os-kernelfollow` keeps the settings, the registrations in `/usr/local/etc/kernelfollow.d`
-with the modules they name, and the kernel sources in `/usr/src-*`. The same package is built on
-the firewall from a checkout with `sh tools/make-package.sh -o /tmp`.
+with the modules they name, and the kernel sources in `/usr/src-*`.
+
+### Building from main (development, unsigned)
+
+`main` is not a release, and nothing signs it. To try it, from a checkout of this repository, on the
+firewall, as root: `sh install/install.sh`, removed again by `sh install/uninstall.sh`; or build the
+package from the checkout with `sh tools/make-package.sh -o /tmp`.
 
 ## Updates
 
