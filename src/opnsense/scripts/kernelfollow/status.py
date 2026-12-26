@@ -18,7 +18,8 @@ where its follower is installed, the kernel sources on disk, and the settings.
     status.py
 
 Read only. The kernel to follow is read as follow.sh reads it - a staged set first, /boot/kernel
-second - out of the binary, without booting it.
+second - out of the binary, without booting it: the line naming its stable/ branch, or where no line
+does (2026-12-24), the first that says a FreeBSD release.
 
 Each module, registered or os-xgs-npu's, says who follows it (followed_by), what that follower's last
 run found or did with it (last) and when it last built it (built_at), each read from that follower's
@@ -49,10 +50,11 @@ KERNEL = '/boot/kernel/kernel'
 WORKPREFIX = '/var/cache/opnsense-update'
 CONF = '/conf/config.xml'
 BANNER = re.compile(rb'FreeBSD [0-9][^\x00\n]*?stable/[^ \x00\n]+[^\x00\n]*')
+ANYLINE = re.compile(rb'FreeBSD [0-9]+[.][0-9]+-[A-Z][^\x00\n]*')
 
 
 def version_in(data):
-    found = BANNER.search(data)
+    found = BANNER.search(data) or ANYLINE.search(data)
     return found.group(0).decode('ascii', 'replace').strip() if found else None
 
 

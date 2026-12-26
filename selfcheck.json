@@ -1,0 +1,30 @@
+{
+ "selfcheck": 1,
+ "plugin": "os-kernelfollow",
+ "scripts": "kernelfollow",
+ "tag": "kernelfollow",
+ "title": "Kernel Follower",
+ "location": "/ui/kernelfollow",
+ "status": "KernelFollowSelfCheck",
+ "parts": {
+  "follow": {
+   "name": "the module rebuilds",
+   "label": "Module rebuild",
+   "off": "For a kernel whose version names no stable/ branch, or no commit with no sources of it kept on the firewall, no registered module is rebuilt or installed and no kernel sources are fetched: each that does not match it is handled as a rebuild that failed, so for one the network needs the next boot is sent to kernel.old where it matches that one. follow.sh reads this of each kernel itself, so the next one that it can rebuild for is followed at once, before this check has seen it. os-xgs-npu's own follower and its two modules are never touched.",
+   "looks": "The version of the kernel in /boot/kernel, read as follow.sh reads it - strings(1) and the line naming its stable/ branch - with the commit its sources are fetched by, or sources of it kept on the firewall. Where the running kernel's own words (uname -v) do not read so, that is a warning."
+  }
+ },
+ "contract": {},
+ "skip": [
+  "files:/usr/local/opnsense/mvc/app/views/layout_partials/base_form.volt"
+ ],
+ "own": [
+  "src/etc/cron.d/kernelfollow",
+  "src/etc/rc.syshook.d/stop/21-kernelfollow",
+  "src/etc/rc.syshook.d/upgrade/30-kernelfollow",
+  "src/opnsense/scripts/kernelfollow/follow.sh",
+  "src/opnsense/scripts/kernelfollow/fetch-sources.sh",
+  "src/opnsense/scripts/kernelfollow/status.py"
+ ],
+ "models": ["OPNsense\\KernelFollow\\KernelFollow"]
+}

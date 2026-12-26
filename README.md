@@ -76,7 +76,15 @@ Rebuilds an out-of-tree FreeBSD kernel module for the kernel an OPNsense update 
   and **Follow now** fetch at once); the
   build from nothing, in a directory emptied first; checked to have compiled every source with the
   machine headers of that kernel; installed under a temporary name and moved into place, stamped,
-  the previous build kept beside it as `.prev` with its own stamp;
+  the previous build kept beside it as `.prev` with its own stamp. A kernel its owner built from a
+  changed tree ends its version in another word than a commit (`...-c962f76493b6-dirty`): its modules
+  are built from the tree or the archive with that word in its name, kept on the machine
+  (`/usr/local/share/os-kernelfollow/kernel-sources/`), and nothing is fetched. For one that names no
+  commit with nothing kept, or no `stable/` branch, nothing is fetched or built, as its sources cannot
+  be told from others': the module stays as it is, and one the network needs has the next boot sent to
+  `kernel.old`, as below. While such a kernel is only staged, the one in `/boot` is followed where
+  a module the network needs is still behind it: applied, the update leaves that one as
+  `kernel.old`;
 - **runs when it matters**: the upgrade hook, the stop hook of every orderly reboot (at most ten
   minutes for the run, and a minute at most for each of its two looks at the fall-back, before the
   run and after it - each under a second as a rule - so a fetch that will not finish never holds the
@@ -89,7 +97,10 @@ Rebuilds an out-of-tree FreeBSD kernel module for the kernel an OPNsense update 
   in the middle of a long download still comes up with the module it can load (since 1.0.2,
   2026-10-30; until then only once a rebuild had failed, and for one boot); and cancels that itself
   as soon as every module the network needs is rebuilt, whatever the others did - since 2026-11-06
-  also when the run began while the new kernel was still a staged set. Never across a FreeBSD major
+  also when the run began while the new kernel was still a staged set - and, at an orderly reboot,
+  where `kernel.old` is no longer a kernel such a module, or the build kept beside it as `.prev`,
+  matches, unless `octep.ko` or `npuep.ko` is built for another kernel than the one to follow (see
+  [Beside os-xgs-npu](#beside-os-xgs-npu)). Never across a FreeBSD major
   release (since 2026-11-06): after a major upgrade - 26.1 to 26.7 is FreeBSD 14.3 to 15.1 -
   `kernel.old` is the old release's kernel, and FreeBSD does not support a userland newer than its
   kernel, so there the next boot takes `/boot/kernel`, without the module if it could not be rebuilt
@@ -118,7 +129,10 @@ this plugin:
   follow and what that follower's last run did with each, read from its own record,
   `/var/db/os-xgs-npu/kernel-follow.result` - in `status.py`'s JSON since 1.0.5 (2026-11-18), which
   gives the same for each module registered here, and on the page since 1.0.6 (2026-11-22);
-- touches `nextboot` only to cancel a fall-back it set itself, and not while `octep.ko` or
+- sets `nextboot` to `kernel.old` for a module registered with `CRITICAL=yes` that matches that kernel and
+  not the one to follow, as os-xgs-npu does for its own two - over a next boot set to another kernel by
+  hand as well - and cancels only a fall-back it set itself, not where the next boot has been set to
+  another kernel since, and not while `octep.ko` or
   `npuep.ko` is built for another kernel than the one to follow: `nextboot` holds one fall-back for
   the whole host, and os-xgs-npu sets the same one, so cancelling this plugin's could cancel
   os-xgs-npu's (since 2026-10-29). The other way round: os-xgs-npu's follower clears `nextboot` once
@@ -402,6 +416,34 @@ throwaway keys: what is taken and refused, and what an update installs - and on 
 ## Where it fits
 
 It is one part of the [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu) project, which puts OPNsense on Sophos XGS hardware, and works the way its other plugins do: changes by pull request, a release installed from **XGS: Updates** (listed there since os-xgs-npu 0.1.0-alpha.8, and installed with the project's update since 0.1.0-alpha.8.2), its Arabic in [opnsense-arabic](https://github.com/AbdelmonemAwad/opnsense-arabic)'s catalogue.
+
+<!-- selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json -->
+
+## Self-check
+
+At boot, after every update of OPNsense and after every install or update of the plugin, Kernel Follower looks at
+what it relies on in OPNsense as it is on this firewall now: the files, classes, methods, configd actions and
+templates its `contract.json` names, and what its own checks read (`configctl kernelfollow selfcheck` runs it by
+hand). Where something of a part no longer holds, that part alone is switched off - the rest of the plugin
+and the traffic go on - and OPNsense's status, the bell in its header, names it, where it is in use, until a
+later check passes again: within the hour, at the next boot or after the next update. Each part in use that is
+switched off is an error line in the system log under `kernelfollow`, which os-xgs-npu's problem reporter sends,
+keeps or leaves as its owner chose.
+
+| Part | Switched off | What it looks at |
+|---|---|---|
+| Module rebuild | For a kernel whose version names no stable/ branch, or no commit with no sources of it kept on the firewall, no registered module is rebuilt or installed and no kernel sources are fetched: each that does not match it is handled as a rebuild that failed, so for one the network needs the next boot is sent to kernel.old where it matches that one. follow.sh reads this of each kernel itself, so the next one that it can rebuild for is followed at once, before this check has seen it. os-xgs-npu's own follower and its two modules are never touched. | The version of the kernel in /boot/kernel, read as follow.sh reads it - strings(1) and the line naming its stable/ branch - with the commit its sources are fetched by, or sources of it kept on the firewall. Where the running kernel's own words (uname -v) do not read so, that is a warning. |
+
+What cannot be looked at for a while - a library of PHP's or Python's left out in the middle of an
+update, the firewall short of memory or room - is no failure: every part stays as it is, on or off,
+a line in the system log says so, and the next hour looks again. What still fails after three hours of that,
+with the library still left out, has failed.
+
+The self-checks of all the plugins installed look one after another, never all at once. The record of the
+last one is `/var/db/os-kernelfollow/selfcheck.json`. It cannot see what no file and no command shows: how OPNsense
+behaves with real traffic.
+
+<!-- selfcheck: end -->
 
 ## Licence
 

@@ -15,7 +15,8 @@
 #
 #	sh follow.sh                  follow the kernel the next boot will use
 #	DRY=1 sh follow.sh            say what it would do and change nothing
-#	FORCE=1 sh follow.sh          build even when a stamp matches, or when no module is installed yet
+#	FORCE=1 sh follow.sh          build even when a stamp matches, or when no module is installed yet -
+#	                              where the kernel names its commit
 #	ONLY=<name> sh follow.sh      one registration, by the name of its file
 #	NOFETCH=1 ...                 never download kernel sources; build only from what is here
 #	ANYWAY=1 ...                  run although the setting is off - the page's "Follow now"
@@ -23,8 +24,9 @@
 #	                              same sources are fetched again
 #	PINONLY=1 sh follow.sh        only send the next boot to kernel.old, for a module the network
 #	                              needs that is built for it and not for /boot/kernel - or, where
-#	                              none needs it, cancel the one this plugin set; no lock, no fetch,
-#	                              no build - the stop hook runs this first
+#	                              none needs it, or kernel.old matches none of them any more, cancel
+#	                              the one this plugin set; no lock, no fetch, no build - the stop
+#	                              hook runs this first
 #
 # WHY. A FreeBSD module declares its kernel dependency as a range - from the __FreeBSD_version it was
 # compiled with to the end of the branch - so within 15.x `kldload` loads a module built against a
@@ -53,9 +55,9 @@
 # BESIDE os-xgs-npu. This came from os-xgs-npu's install/kernel-follow.sh on 2026-10-22. That
 # follower still runs where os-xgs-npu is installed, for its own two modules (octep.ko, npuep.ko), and
 # os-xgs-npu has not been changed. So while it is installed this one leaves those two modules to it,
-# never touches nextboot unless it set it itself, and leaves the extracted kernel sources in
-# /usr/src-* for it to prune. Two followers building one module into one place would be worse than
-# either alone.
+# sets nextboot only to kernel.old, for a module the network needs, clears it only where it set it itself,
+# and leaves the extracted kernel sources in /usr/src-* for it to prune. Two followers building one module
+# into one place would be worse than either alone.
 #
 # WHAT IT WILL NOT DO. It never replaces a working module with one that failed to build, never stamps
 # a module it did not just compile, and never fails an update or a reboot: a failure leaves what is
@@ -99,6 +101,8 @@ fi
 : ${KERNEL:=/boot/kernel/kernel}
 : ${KERNEL_OLD:=/boot/kernel.old/kernel}
 : ${NEXTBOOT:=/sbin/nextboot}
+# where nextboot(8) writes what the next boot takes
+: ${NEXTCONF:=/boot/nextboot.conf}
 # The fall-back armed ahead of a rebuild, with the kernel it was armed for and the boot it was armed
 # in (/var/run is emptied at boot as well; the boot is kept so that this does not depend on it)
 : ${ARMED:=/var/run/kernelfollow.armed}
@@ -183,6 +187,11 @@ quiet=0
 [ "${PINONLY}" = 1 ] && quiet=1
 note() { if [ "${quiet}" = 1 ]; then echo "$*"; else log "$*"; fi; }
 notew() { if [ "${quiet}" = 1 ]; then echo "$*" >&2; else warn "$*"; fi; }
+# What the fall-back says ahead of a rebuild goes the same way: where nothing is built for a kernel (WHYNOT,
+# below) and kernel.old is no help either, every tick would say it again. PINONLY=1 says nothing else, and
+# logs it each time.
+fbnote() { if [ "${PINONLY}" = 1 ]; then log "$*"; else note "$*"; fi; }
+fbwarn() { if [ "${PINONLY}" = 1 ]; then warn "$*"; else notew "$*"; fi; }
 said() {
 	[ "${DRY}" = 1 ] || [ "$(/bin/cat "${SAID}" 2>/dev/null)" = "${SAYING}" ] ||
 	    { /bin/mkdir -p "${SAID%/*}" && echo "${SAYING}" > "${SAID}"; } 2>/dev/null
@@ -205,9 +214,18 @@ fi
 # The kernel the next boot will use, read out of the binary without booting it. At the upgrade hook it
 # is still a set waiting in the pending directory (opnsense-update applies it after the hook), so the
 # staged set is read first and /boot/kernel second.
+#
+# A KERNEL THAT NAMES NO stable/ BRANCH IS READ AS WELL (2026-12-24), by the first line that says a
+# FreeBSD release, "FreeBSD 15.1-RELEASE-p9 releng/26.7-n284400-0123456789ab SMP". Until then such a
+# kernel gave no version, a run ended there with nothing said of any module, and the next boot took it
+# with a module the network needs still built for the kernel before. No sources can be named for it,
+# so nothing is built for it (WHYNOT, below): every module but one stamped for that very line is behind,
+# and one the network needs has the next boot sent to kernel.old, as after a rebuild that failed.
+ANYLINE='^FreeBSD [0-9]+[.][0-9]+-[A-Z]'
 version_of_kernel_file() {
 	[ -r "$1" ] || return 1
-	/usr/bin/strings -a "$1" 2>/dev/null | /usr/bin/grep -m1 -E '^FreeBSD [0-9].*stable/[^ ]+' || return 1
+	/usr/bin/strings -a "$1" 2>/dev/null | /usr/bin/grep -m1 -E '^FreeBSD [0-9].*stable/[^ ]+' ||
+	    /usr/bin/strings -a "$1" 2>/dev/null | /usr/bin/grep -m1 -E "${ANYLINE}" || return 1
 }
 
 # The release a kernel's version names, and its major number: 15.1-RELEASE-p6 and 15 in
@@ -219,12 +237,15 @@ major_of() {
 	printf '%s\n' "$1" | /usr/bin/sed -n 's/^FreeBSD \([0-9][0-9]*\).*/\1/p'
 }
 
+version_in_set() {
+	/usr/bin/tar -xOf "$1" boot/kernel/kernel 2>/dev/null | /usr/bin/strings -a 2>/dev/null |
+	    /usr/bin/grep -m1 -E "$2"
+}
 kernel_staged() {
 	[ -f "${PENDING_KERNEL}" ] || return 1
 	for set in "${PENDINGDIR}"/kernel-*.txz; do
 		[ -r "${set}" ] || continue
-		v=$(/usr/bin/tar -xOf "${set}" boot/kernel/kernel 2>/dev/null | /usr/bin/strings -a 2>/dev/null |
-		    /usr/bin/grep -m1 -E '^FreeBSD [0-9].*stable/[^ ]+')
+		v=$(version_in_set "${set}" '^FreeBSD [0-9].*stable/[^ ]+' || version_in_set "${set}" "${ANYLINE}")
 		if [ -n "${v}" ]; then
 			echo "${v}"
 			return 0
@@ -250,13 +271,97 @@ if [ -z "${TARGET}" ]; then
 	exit 0
 fi
 RUNNING=$(${UNAME} -v)
-# the commit of the kernel to follow's sources, as fetch-sources.sh names its tree after it
-TSHA=$(printf '%s\n' "${TARGET}" | /usr/bin/sed -n 's/.*-n[0-9]*-\([0-9a-f][0-9a-f]*\).*/\1/p')
+# The commit of the kernel to follow's sources, as fetch-sources.sh reads it and names its tree after it: the
+# last field of the word that names the branch, and only where it is a commit. "stable/26.7-n284176-c962f76493b6"
+# names one, and so does "stable/26.7-c962f76493b6", which a kernel built from a shallow clone says;
+# "stable/26.7", and one built from a changed tree, "...-c962f76493b6-dirty", do not.
+commit_of() {
+	printf '%s\n' "$1" | /usr/bin/tr ' ' '\n' |
+	    /usr/bin/sed -n 's:^stable/[^ ]*-\([0-9a-f]\{7,\}\)$:\1:p' | /usr/bin/head -1
+}
+# THE SOURCES OF A KERNEL THAT NAMES NO COMMIT, where its owner keeps them on this host (2026-12-26). One built
+# from a changed tree has them nowhere else, and fetch-sources.sh finds them by the last field of the same word,
+# "dirty": the tree, or an archive in a pool. It is followed by them, and nothing is fetched. LOOK=1 asks only
+# whether they are there.
+kept_as() {
+	kf=$(printf '%s\n' "$1" | /usr/bin/tr ' ' '\n' |
+	    /usr/bin/sed -n 's:^stable/[^ ]*-\([^ -]\{1,\}\)$:\1:p' | /usr/bin/head -1)
+	[ -n "${kf}" ] && [ -f "${FETCH}" ] || return 1
+	LOOK=1 SRCPOOL="${SRCPOOL}" /bin/sh "${FETCH}" "$1" > /dev/null 2>&1 || return 1
+	printf '%s\n' "${kf}"
+}
+# What the sources of a kernel go by here: its commit, or that field; empty where there is neither.
+sources_of() {
+	so=$(commit_of "$1")
+	[ -n "${so}" ] || so=$(kept_as "$1")
+	printf '%s\n' "${so}"
+}
+TSHA=$(sources_of "${TARGET}")
+
+# WHY NOTHING IS BUILT FOR THIS KERNEL, where that is so (2026-12-24): its version names no stable/ branch,
+# or no commit, with no sources of it kept here. Then nothing is fetched, built or installed, and each module
+# that does not match is handled
+# as a rebuild that failed, the next boot sent to kernel.old for one the network needs. The fall-back ahead
+# of the rebuilds and its letting go stay as they are, and PINONLY=1 does not ask. Until then a version with
+# a branch and no commit had fetch-sources.sh ask for the branch itself, whose sources go on after the
+# kernel's, and a module built from them was installed and stamped as matching it.
+#
+# Read here, from the kernel to follow, and nowhere else. The self-check (selfcheck.py) reads the same of the
+# kernel in /boot and says it in OPNsense's status, but its record holds nothing back here: that record is of
+# the kernel it looked at. The next one is staged, or put in /boot, before the self-check runs again, and
+# this is what rebuilds the modules for it before the reboot.
+WHYNOT=
+case "${TARGET}" in
+*stable/*) [ -n "${TSHA}" ] ||
+	WHYNOT="the kernel to follow names no commit of its sources in the form this reads" ;;
+*) WHYNOT="the kernel to follow names no stable/ branch" ;;
+esac
+
+# Whether every installed module the network needs matches the kernel to follow - read from the
+# stamps as they are now, whatever this run built, failed, or was told to leave alone with ONLY=. The
+# fall-back is let go on this alone (2026-10-30, found in review): it waited for the whole run to
+# succeed, so a module the network does not need, failing, held the host one kernel behind, and a run
+# for ONLY one module let go of the fall-back another still needed.
+#
+# A registration with no SOURCES is passed over, here and where the fall-back is armed, as the loop
+# passes it over: it can never be rebuilt, so a fall-back armed for it would never be let go, and the
+# host would take kernel.old at every boot with nothing on the page to say why (found in review).
+critical_match() {
+	for cc in "${CONFD}"/*.conf; do
+		[ -f "${cc}" ] && [ "$(val CRITICAL "${cc}")" = yes ] || continue
+		cm=$(val MODULE "${cc}")
+		[ -n "${cm}" ] && [ -f "${cm}" ] && [ -n "$(val SOURCES "${cc}")" ] || continue
+		case "${cm##*/}" in
+		octep.ko|npuep.ko) [ -f "${PROJECT}" ] && continue ;;
+		esac
+		[ "$(/bin/cat "${cm}.kernel" 2>/dev/null)" = "${TARGET}" ] || return 1
+	done
+	return 0
+}
+
+# A STAGED KERNEL NOTHING IS BUILT FOR, OVER ONE A MODULE IS STILL BEHIND. Once the set is applied, the
+# kernel in /boot now is kernel.old: the only one left that a boot can fall back to with its module. So
+# where a module the network needs does not match that one, and its sources are to be had, it is the one this
+# run follows. Given up, the set leaves that kernel in /boot, and the module is built for it all the same.
+PASSED=
+if [ -n "${WHYNOT}" ] && [ "${WHERE}" != "${KERNEL}" ]; then
+	STAGED=${TARGET}
+	TARGET=$(version_of_kernel_file "${KERNEL}" || true)
+	TSHA=$(sources_of "${TARGET}")
+	if [ -n "${TSHA}" ] && ! critical_match; then
+		PASSED="${STAGED} (${WHERE}): ${WHYNOT#the kernel to follow }"
+		WHERE=${KERNEL} WHYNOT=
+	else
+		TARGET=${STAGED} TSHA=
+	fi
+fi
 
 # What this run will say, and whether anything is left to do: a module installed and stamped for
 # another kernel, or anything at all with FORCE=1. A registration that names no module or no sources
-# is said once too - it stays as it is until somebody edits it, and every tick would say the same.
-SAYING="${BOOTED}|${TARGET}|${WHERE}|${RUNNING}"
+# is said once too - it stays as it is until somebody edits it, and every tick would say the same. So
+# is a module that does not match where nothing is built (WHYNOT, above): it stays so until the next
+# kernel.
+SAYING="${BOOTED}|${TARGET}|${WHERE}|${RUNNING}${WHYNOT:+|${WHYNOT}}"
 WORK=0
 for conf in "${CONFD}"/*.conf; do
 	[ -f "${conf}" ] || continue
@@ -275,6 +380,7 @@ for conf in "${CONFD}"/*.conf; do
 	esac
 	[ "${installed}" = 0 ] && [ "${FORCE}" != 1 ] && continue
 	[ "${stamp}" = "${TARGET}" ] && [ "${FORCE}" != 1 ] && continue
+	[ -n "${WHYNOT}" ] && [ "${FORCE}" != 1 ] && continue
 	WORK=1
 done
 if [ "${FORCE}" != 1 ] && [ "${WORK}" = 0 ] && [ "$(/bin/cat "${SAID}" 2>/dev/null)" = "${SAYING}" ]; then
@@ -282,6 +388,7 @@ if [ "${FORCE}" != 1 ] && [ "${WORK}" = 0 ] && [ "$(/bin/cat "${SAID}" 2>/dev/nu
 fi
 [ "${NONE}" = 1 ] && quiet=1
 
+[ -z "${PASSED}" ] || note "kernel no module is built for: ${PASSED}; the one in /boot is followed"
 note "kernel to follow: ${TARGET} (${WHERE})"
 note "kernel running  : ${RUNNING}"
 
@@ -337,11 +444,27 @@ record() {
 # notices, not errors - an ordinary kernel update is not a failure - and its mark is ${ARMED}, so the
 # page's warning, which reads ${STATE}/pinned, still means that something failed. Either mark is this
 # plugin's own, so this never clears a fall-back somebody else set.
+#
+# THE BUILD KEPT BESIDE THE MODULE COUNTS TOO, as os-xgs-npu's follower counts it: what loads the module
+# takes .prev on the kernel its stamp names (docs/registering.md). A host held on kernel.old, whose module
+# is rebuilt for a kernel still staged and whose update is then given up, has the build for kernel.old in
+# .prev and none for the kernel in /boot.
+#
+# built_for <kernel> <the module's stamp>: whether either of them is for it, and which, in ${ITS}
+built_for() {
+	[ -n "$1" ] || return 1
+	ITS="this module"
+	[ "$1" = "$2" ] && return 0
+	ITS="the build kept as ${module##*/}.prev"
+	[ -f "${module}.prev" ] && [ "$(/bin/cat "${module}.prev.kernel" 2>/dev/null)" = "$1" ]
+}
 pin_old_kernel() {
-	say=warn mark="${STATE}/pinned" what="${TARGET}"
+	say=notew mark="${STATE}/pinned" what="${TARGET}"
 	if [ "${2:-}" = ahead ]; then
-		say=log mark="${ARMED}" what="${TARGET}|${BOOTED}"
+		say=fbnote mark="${ARMED}" what="${TARGET}|${BOOTED}"
 	fi
+	# the page's Check says what a run would do, and is no error of its own
+	[ "${DRY}" = 1 ] && say=log
 	# the kernel in /boot now: the one to follow, or with a set still staged the one it replaces
 	BOOTV=${TARGET}
 	[ "${WHERE}" = "${KERNEL}" ] || BOOTV=$(version_of_kernel_file "${KERNEL}" || true)
@@ -354,23 +477,24 @@ pin_old_kernel() {
 	# hook sends that boot to kernel.old, which the module is built for. A module built for
 	# neither is judged as before, as os-xgs-npu's follower judges it since the same day. Nor is
 	# the stop hook said to send it there across a major release, which it does not (below).
-	if [ "${WHERE}" != "${KERNEL}" ] && [ -n "$1" ] && [ "${BOOTV}" = "$1" ]; then
-		across_major "once the staged kernel is applied, /boot/kernel.old" "$1" "${TARGET}" && return 1
+	if [ "${WHERE}" != "${KERNEL}" ] && built_for "${BOOTV}" "$1"; then
+		across_major "once the staged kernel is applied, /boot/kernel.old" "${BOOTV}" "${TARGET}" && return 1
 		if [ ! -x "${NEXTBOOT}" ]; then
 			${say} "  no ${NEXTBOOT}, so the next boot cannot be steered"
 			return 1
 		fi
-		${say} "  once the staged kernel is applied, /boot/kernel.old is the one this module is built for"
+		${say} "  once the staged kernel is applied, /boot/kernel.old is the one ${ITS} is built for"
 		${say} "  and the stop hook sends the next boot to it at the reboot that follows"
 		return 0
 	fi
 	OLDV=$(version_of_kernel_file "${KERNEL_OLD}" || true)
-	if [ -z "${OLDV}" ] || [ "${OLDV}" != "$1" ]; then
+	if ! built_for "${OLDV}" "$1"; then
 		${say} "  the module does not match /boot/kernel.old either; falling back would not help"
 		return 1
 	fi
 	across_major /boot/kernel.old "${OLDV}" "${BOOTV}" "${TARGET}" && return 1
 	if [ ! -x "${NEXTBOOT}" ]; then
+		NOTSET=1
 		${say} "  no ${NEXTBOOT}, so the next boot cannot be steered"
 		return 1
 	fi
@@ -380,11 +504,12 @@ pin_old_kernel() {
 	fi
 	if "${NEXTBOOT}" -k kernel.old > /dev/null 2>&1; then
 		echo "${what}" > "${mark}"
-		${say} "  the next boot will take /boot/kernel.old, which this module matches"
-		[ "${say}" = log ] && log "  until the module is rebuilt for the kernel to follow, which cancels it"
+		${say} "  the next boot will take /boot/kernel.old, which ${ITS} matches"
+		[ "${say}" = fbnote ] && fbnote "  until the module matches the kernel to follow, which cancels it"
 		return 0
 	fi
-	warn "  ${NEXTBOOT} -k kernel.old failed"
+	NOTSET=1
+	fbwarn "  ${NEXTBOOT} -k kernel.old failed"
 	return 1
 }
 
@@ -423,6 +548,10 @@ across_major() {
 # come up with no front ports. While either module is installed and stamped for a kernel other than
 # the one to follow, only this plugin's own mark goes, and the fall-back stays.
 #
+# AND NONE BUT THIS ONE. The marks are kept over reboots, and the next boot may have been set to another
+# kernel by hand since - nextboot -k with the name of a kernel kept aside, which the module matches. So
+# where nextboot(8)'s own file names another than kernel.old, only the marks go.
+#
 # The other way round is not covered (found in review, 2026-10-30): os-xgs-npu's follower clears
 # nextboot when it has rebuilt its own module, whoever armed it. Where a module registered here with
 # CRITICAL=yes is still being rebuilt at that moment, its fall-back goes with it, and the mark here
@@ -445,6 +574,15 @@ unpin_old_kernel() {
 		    "built for ${s:-no kernel}"
 		return 0
 	done
+	if [ -f "${NEXTCONF}" ] && ! /usr/bin/grep -q '^kernel="kernel[.]old"' "${NEXTCONF}"; then
+		if [ "${DRY}" = 1 ]; then
+			log "DRY=1 - would leave the next boot as somebody else has set it since"
+			return 0
+		fi
+		/bin/rm -f "${STATE}/pinned" "${ARMED}"
+		log "the next boot is set to another kernel than kernel.old since this plugin set it; left as it is"
+		return 0
+	fi
 	[ "${DRY}" = 1 ] && { log "DRY=1 - would cancel the fall-back to kernel.old this plugin set"; return 0; }
 	"${NEXTBOOT}" -D > /dev/null 2>&1 || true
 	/bin/rm -f "${STATE}/pinned" "${ARMED}"
@@ -459,28 +597,6 @@ unpin_old_kernel() {
 # with the module rebuilt for /boot/kernel.
 in_boot() {
 	[ "${WHERE}" = "${KERNEL}" ] || [ "$(version_of_kernel_file "${KERNEL}" || true)" = "${TARGET}" ]
-}
-
-# Whether every installed module the network needs matches the kernel to follow - read from the
-# stamps as they are now, whatever this run built, failed, or was told to leave alone with ONLY=. The
-# fall-back is let go on this alone (2026-10-30, found in review): it waited for the whole run to
-# succeed, so a module the network does not need, failing, held the host one kernel behind, and a run
-# for ONLY one module let go of the fall-back another still needed.
-#
-# A registration with no SOURCES is passed over, here and where the fall-back is armed, as the loop
-# passes it over: it can never be rebuilt, so a fall-back armed for it would never be let go, and the
-# host would take kernel.old at every boot with nothing on the page to say why (found in review).
-critical_match() {
-	for cc in "${CONFD}"/*.conf; do
-		[ -f "${cc}" ] && [ "$(val CRITICAL "${cc}")" = yes ] || continue
-		cm=$(val MODULE "${cc}")
-		[ -n "${cm}" ] && [ -f "${cm}" ] && [ -n "$(val SOURCES "${cc}")" ] || continue
-		case "${cm##*/}" in
-		octep.ko|npuep.ko) [ -f "${PROJECT}" ] && continue ;;
-		esac
-		[ "$(/bin/cat "${cm}.kernel" 2>/dev/null)" = "${TARGET}" ] || return 1
-	done
-	return 0
 }
 
 # The fall-back for the modules the network needs, chosen as critical_match() chooses them: armed
@@ -499,7 +615,7 @@ fall_back() {
 		esac
 		stamp=$(/bin/cat "${module}.kernel" 2>/dev/null || true)
 		[ "${stamp}" = "${TARGET}" ] && continue
-		log "$(/usr/bin/basename "${conf}" .conf): the network needs it, and it is built for another kernel"
+		fbnote "$(/usr/bin/basename "${conf}" .conf): the network needs it, and it is built for another kernel"
 		pin_old_kernel "${stamp}" ahead && return 0
 		fb=1
 	done
@@ -508,9 +624,10 @@ fall_back() {
 
 # ---------------------------------------------------------------- the fall-back alone, at a reboot
 
-# PINONLY=1 arms the fall-back, or lets go of the one this plugin set where nothing needs it, and does
-# nothing else: no lock, no sources, no build, no record for the page. The stop hook runs it at every
-# orderly reboot, before a whole run and after one cut off, and says what it answers.
+# PINONLY=1 arms the fall-back, or lets go of the one this plugin set where nothing needs it, or where
+# kernel.old is no help any more, and does nothing else: no lock, no sources, no build, no record for the
+# page. The stop hook runs it at every orderly reboot, before a whole run and after one cut off, and says
+# what it answers.
 #
 # Until 2026-11-06 only the run holding the lock could arm it, and only one that found the kernel to
 # follow already in /boot ("the fall-back, ahead of the rebuilds", below). A major upgrade over a slow
@@ -521,18 +638,27 @@ fall_back() {
 # old one.
 #
 # No lock, because nothing here needs one: it writes no module, and what it changes - nextboot and
-# ${ARMED} - pin_old_kernel() changes only for a module built for kernel.old, and unpin_old_kernel()
-# only where every module the network needs is built for /boot/kernel, the finding on which a run
-# holding the lock lets it go too. If that run installs a rebuilt module and lets the fall-back go
-# just as this arms it, the next boot takes kernel.old with the module rebuilt for /boot/kernel, and
-# the one it replaced kept beside it as .prev, with its stamp, for whatever loads the module to take
-# instead (docs/registering.md): one kernel behind, as the fall-back always is.
+# ${ARMED} - pin_old_kernel() changes only for a module built for kernel.old, itself or the build kept
+# beside it, and unpin_old_kernel() only where kernel.old is that of none of them, or where every module
+# the network needs is built for /boot/kernel, the finding on which a run holding the lock lets it go
+# too. If that run installs a rebuilt module and lets the fall-back go just as this arms it, the next
+# boot takes kernel.old with the module rebuilt for /boot/kernel, and the one it replaced kept beside it
+# as .prev, with its stamp, for whatever loads the module to take instead (docs/registering.md): one
+# kernel behind, as the fall-back always is.
 #
 # Where modules are registered and none of them needs it, a fall-back this plugin set goes
 # (2026-11-06), as unpin_old_kernel() lets it go - never os-xgs-npu's. Until then it stayed where the
 # module had been rebuilt by a run that did not let it go, or just as this armed it, and the stop
 # hook could say that every module the network needs was built for /boot/kernel of a next boot that
 # took kernel.old.
+#
+# And where one of them needs it and kernel.old is no help (2026-12-24): what this plugin set was for the
+# kernel.old of before. A host kept on kernel.old through one kernel its module was not rebuilt for, and then
+# given a second, has the first in kernel.old, which no module matches; it stayed armed, and the next boot took
+# that one instead of the kernel just installed - after a major upgrade the old release's. It is left only
+# where nextboot(8) itself failed, or is not there - that says nothing of what is armed - and where
+# octep.ko or npuep.ko is built for another kernel than the one to follow (ONE FALL-BACK FOR THE WHOLE
+# HOST, above).
 #
 # /boot/kernel and not a staged set, because the question is what the loader boots: with a kernel
 # still staged, /boot/kernel is the one running and kernel.old the one before it. And armed whatever
@@ -553,9 +679,10 @@ if [ "${PINONLY}" = 1 ]; then
 		warn "cannot read a kernel version from ${KERNEL}, so the next boot is left as it is"
 		exit 1
 	fi
+	NOTSET=
 	fall_back
 	fb=$?
-	[ "${fb}" = 3 ] && unpin_old_kernel
+	[ "${fb}" = 0 ] || [ -n "${NOTSET}" ] || unpin_old_kernel
 	exit "${fb}"
 fi
 
@@ -728,8 +855,10 @@ for conf in "${CONFD}"/*.conf; do
 		record "${name}" skipped "not installed"
 		continue
 	fi
-	if [ "${stamp}" = "${TARGET}" ] && [ "${FORCE}" != 1 ]; then
+	# FORCE=1 rebuilds one that matches; where nothing is built, it still matches
+	if [ "${stamp}" = "${TARGET}" ] && { [ "${FORCE}" != 1 ] || [ -n "${WHYNOT}" ]; }; then
 		note "  matches the kernel to follow"
+		[ "${FORCE}" != 1 ] || note "  not rebuilt, although FORCE=1 asks for it: ${WHYNOT}"
 		record "${name}" ok "matches the kernel to follow"
 		attached=$(val ATTACHED "${conf}")
 		if [ -n "${attached}" ] && [ -z "$(${SYSCTL} -n "${attached}" 2>/dev/null)" ]; then
@@ -738,6 +867,21 @@ for conf in "${CONFD}"/*.conf; do
 		continue
 	fi
 	ALLMATCH=0
+	if [ -n "${WHYNOT}" ]; then
+		if [ "${DRY}" = 1 ]; then
+			log "  DRY=1 - would not rebuild it: ${WHYNOT}"
+			[ "${critical}" != yes ] || pin_old_kernel "${stamp}" ||
+			    log "  the next boot will load a module built for another kernel, or none"
+			continue
+		fi
+		FAILED=1
+		notew "  not rebuilt: ${WHYNOT}; ${module} is untouched and still matches ${stamp:-<nothing>}"
+		if [ "${critical}" = yes ]; then
+			pin_old_kernel "${stamp}" || notew "  the next boot will load a module built for another kernel, or none"
+		fi
+		record "${name}" failed "not rebuilt: ${WHYNOT}"
+		continue
+	fi
 	if [ "${DRY}" = 1 ]; then
 		log "  DRY=1 - would rebuild it for the kernel to follow"
 		continue
@@ -765,10 +909,11 @@ done
 # read from /boot, or since 2026-11-06 a staged set the update has applied during the run (in_boot).
 # Decided by those modules alone (critical_match) since 2026-10-30; a DRY run, which builds nothing,
 # still says what a run that succeeds would do - where something is registered: with nothing
-# registered a whole run never comes here (A DRY RUN GOES ON, above).
+# registered a whole run never comes here (A DRY RUN GOES ON, above). Where nothing is built (WHYNOT)
+# a run would leave the modules as they are now, so only what they are now lets the fall-back go.
 if [ "${NONE}" = 0 ] && in_boot; then
 	if [ "${DRY}" = 1 ]; then
-		[ "${FAILED}" = 0 ] && unpin_old_kernel
+		if [ -z "${WHYNOT}" ] || critical_match; then unpin_old_kernel; fi
 	elif critical_match; then
 		unpin_old_kernel
 	fi
@@ -787,18 +932,22 @@ prune() {
 	[ "${RUNNING}" = "${TARGET}" ] || return 0
 	booted=$(${SYSCTL} -n kern.boottime 2>/dev/null | /usr/bin/sed -n 's/^{ sec = \([0-9]*\),.*/\1/p')
 	[ -n "${booted}" ] && [ $(( $(/bin/date +%s) - booted )) -ge "${SETTLE}" ] || return 0
-	keep=$(printf '%s\n' "${TARGET}" | /usr/bin/sed -n 's/.*-n[0-9]*-\([0-9a-f][0-9a-f]*\).*/\1/p')
+	# of a kernel built from a changed tree, "...-c962f76493b6-dirty", the commit is kept beside that word
+	also=$(printf '%s\n' "${TARGET}" | /usr/bin/tr ' ' '\n' |
+	    /usr/bin/sed -n 's:^stable/[^ ]*-\([0-9a-f]\{7,\}\)-[^ -]*$:\1:p' | /usr/bin/head -1)
+	keep=${TSHA:-${also}}
 	[ -n "${keep}" ] || return 0
+	: "${also:=${keep}}"
 	for archive in "${SRCPOOL}"/*.tar.gz "${SRCPOOL}"/*.tgz; do
 		[ -f "${archive}" ] || continue
-		case "${archive##*/}" in *"${keep}"*) continue ;; esac
+		case "${archive##*/}" in *"${keep}"*|*"${also}"*) continue ;; esac
 		/bin/rm -f "${archive}" && log "removed ${archive}: an archive of a kernel no longer run"
 	done
 	[ -f "${PROJECT}" ] && return 0
 	for tree in "${SRCROOT}"/src-*-*; do
 		printf '%s\n' "${tree##*/}" | /usr/bin/grep -Eq '^src-[0-9][0-9.]*-[0-9a-f]{7,40}$' || continue
 		[ -f "${tree}/sys/sys/param.h" ] || continue
-		case "${tree}" in *"-${keep}") continue ;; esac
+		case "${tree}" in *"-${keep}"|*"-${also}") continue ;; esac
 		/bin/rm -rf "${tree}" && log "removed ${tree}: the sources of a kernel this host no longer runs"
 	done
 	# A tree half written, under a name the loop above does not take: what a fetch killed before its
@@ -813,7 +962,8 @@ prune() {
 }
 prune
 
-[ "${WORK}" = 1 ] || said
+# not after a run for ONLY one of them, which says nothing of the others
+[ "${WORK}" = 1 ] || [ -n "${ONLY}" ] || said
 
 # What follows os-xgs-npu's modules, on a DRY run (2026-11-30): where its own follower is installed
 # it follows octep.ko and npuep.ko, and this plugin leaves them to it (BESIDE os-xgs-npu, above), so
