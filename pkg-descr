@@ -15,9 +15,21 @@ Plugin Changelog
 
 1.0.10
 
-* Self-check at boot and after updates, and no rebuild for a kernel whose
-  sources are not known
-* A fall-back left by a module no longer registered goes at the next run
+* No module is built any more for a kernel whose sources are not known,
+  one whose version names no branch or no commit: the module is left as
+  it is, that is recorded as a rebuild that failed, and Check says what
+  a run would do. Sources its owner keeps for such a kernel are used
+* A self-check at boot, after every update of OPNsense or of the plugin,
+  and every hour while something is off. Where the version of the kernel
+  in /boot cannot be read as the plugin reads it, the rebuilds alone are
+  switched off, the log and OPNsense's status say why, and the first
+  look that passes switches them on again
+* A fall-back to kernel.old left by a module that is no longer
+  registered goes at the next run (#35)
+* At an orderly reboot a fall-back that no module needs any more is let
+  go
+* What the self-check cannot look at for a while, as in the middle of an
+  update, switches nothing off; after three hours of that it has failed
 
 1.0.9
 
