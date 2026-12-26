@@ -32,6 +32,16 @@ each module, what that follower last did and when it last built it - os-xgs-npu'
 follower's record. status.py is loaded with its paths moved into the same temporary directory, and
 date(1) answers +%s with the time a test gives it.
 
+And a kernel whose version names no stable/ branch or no commit: nothing fetched, built or stamped for it
+- unless its owner keeps its sources on the host, as for one built from a changed tree (Kept) - and the next boot sent to kernel.old for a module the network needs, by a whole run and by PINONLY=1; what
+is left alone logged once a boot, and said by Check; such a kernel only staged, and the one in /boot, which
+it would leave as kernel.old, followed where a module is behind it; and the next kernel that names both
+followed at once, whatever the self-check's record says of this one (Unfit).
+
+And the build kept beside a module as .prev, which counts for kernel.old as the module does; and the next
+boot set to another kernel by somebody else, which is left as it is when the fall-back is let go, and sent to
+kernel.old while a module the network needs matches that one (PinOnly).
+
     python3 tools/test-follow.py
 """
 import contextlib
@@ -43,6 +53,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -52,6 +63,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FOLLOW = os.path.join(HERE, '..', 'src', 'opnsense', 'scripts', 'kernelfollow', 'follow.sh')
 STOP = os.path.join(HERE, '..', 'src', 'etc', 'rc.syshook.d', 'stop', '21-kernelfollow')
 STATUS = os.path.join(HERE, '..', 'src', 'opnsense', 'scripts', 'kernelfollow', 'status.py')
+SAFEMODE = os.path.join(HERE, '..', 'src', 'opnsense', 'scripts', 'kernelfollow', 'safemode.py')
+FETCHER = os.path.join(HERE, '..', 'src', 'opnsense', 'scripts', 'kernelfollow', 'fetch-sources.sh')
 
 # After an update: NEXT in /boot/kernel, the kernel the next boot takes; OLD the one running, now in
 # /boot/kernel.old; OLDER the one before both.
@@ -61,14 +74,22 @@ OLDER = 'FreeBSD 15.1-RELEASE-p2 stable/26.7-n284102-0f1e2d3c4b5a SMP'
 # The kernels of the release before, as a major upgrade - 26.1 to 26.7 - leaves them in /boot
 OLD14 = 'FreeBSD 14.3-RELEASE-p16 stable/26.1-n273411-4b9e2d1c7a03 SMP'
 OLDER14 = 'FreeBSD 14.3-RELEASE-p10 stable/26.1-n273287-9d8c7b6a5e4f SMP'
+# Kernels no sources can be named for: another word for the branch, and a branch with no commit
+NOBRANCH = 'FreeBSD 15.1-RELEASE-p9 releng/26.7-n284400-0123456789ab SMP'
+NOCOMMIT = 'FreeBSD 15.1-RELEASE-p9 stable/26.7 SMP'
+# one its owner built from a changed tree, whose sources are where the owner keeps them
+CHANGED = 'FreeBSD 15.1-RELEASE-p6 stable/26.7-n284176-c962f76493b6-dirty SMP'
+# and the kernel an update brings after one of them
+AFTER = 'FreeBSD 15.1-RELEASE-p10 stable/26.7-n284455-d41d8cd98f00 SMP'
 BOOTED = '1762400000'
 
 # Everything follow.sh and the hook take from the environment: none of it is inherited from the one
 # the test runs in.
 THEIRS = ('LOCK', 'PINONLY', 'KF_LOCKED', 'PREFIX', 'CONFD', 'STATE', 'FETCH', 'SRCPOOL', 'SRCROOT',
-          'KERNEL', 'KERNEL_OLD', 'NEXTBOOT', 'ARMED', 'WORKPREFIX', 'PENDINGDIR', 'PENDING_KERNEL',
+          'KERNEL', 'KERNEL_OLD', 'NEXTBOOT', 'NEXTCONF', 'ARMED', 'WORKPREFIX', 'PENDINGDIR', 'PENDING_KERNEL',
           'CONF', 'PROJECT', 'PROJECT_MODULES', 'SYSCTL', 'UNAME', 'DRY', 'FORCE', 'NOFETCH', 'ONLY',
-          'ANYWAY', 'TICK', 'ENABLED', 'ALLOWFETCH', 'PRUNE', 'SETTLE', 'SAID', 'FOLLOW', 'LIMIT')
+          'ANYWAY', 'TICK', 'ENABLED', 'ALLOWFETCH', 'PRUNE', 'SETTLE', 'SAID', 'FOLLOW', 'LIMIT',
+          'SELFCHECK_RECORD')
 
 
 class Follower(unittest.TestCase):
@@ -146,11 +167,11 @@ class Follower(unittest.TestCase):
 
     def fetch(self, works, seconds=0):
         """fetch-sources.sh: the sources of the kernel it is given, or none; where they are, after the
-        seconds a download over a slow line takes"""
+        seconds a download over a slow line takes. Asked whether any are kept here (LOOK=1): none"""
         tree = self.path('usr/src-26.7-c962f76493b6')
         if works:
             self.write(tree + '/sys/sys/param.h', '/* made up */\n')
-            self.stub('fetch-sources.sh', self.record('fetch.calls') +
+            self.stub('fetch-sources.sh', '[ "${LOOK:-0}" != 1 ] || exit 1\n' + self.record('fetch.calls') +
                       ('sleep %d\n' % seconds if seconds else '') + 'echo "SYSDIR=%s/sys"' % tree)
         else:
             self.stub('fetch-sources.sh', self.record('fetch.calls') +
@@ -220,7 +241,8 @@ class Follower(unittest.TestCase):
         env.update(PREFIX=self.path('local'), CONFD=self.path('confd'), STATE=self.path('state'),
                    LOCK=self.path('run/kernelfollow.lock'), ARMED=self.path('run/kernelfollow.armed'),
                    KERNEL=self.path('boot/kernel/kernel'), KERNEL_OLD=self.path('boot/kernel.old/kernel'),
-                   NEXTBOOT=self.nextboot, SYSCTL=self.sysctl, UNAME=self.uname,
+                   NEXTBOOT=self.nextboot, NEXTCONF=self.path('nextboot.conf'), SYSCTL=self.sysctl,
+                   UNAME=self.uname,
                    FETCH=self.path('bin/fetch-sources.sh'), SRCPOOL=self.path('share/kernel-sources'),
                    SRCROOT=self.path('usr'), WORKPREFIX=self.path('update'), CONF=self.path('config.xml'),
                    PROJECT=self.path('octep/kernel-follow.sh'),
@@ -279,6 +301,12 @@ class Follower(unittest.TestCase):
         out, _ = p.communicate(timeout=seconds)
         return p.returncode, out
 
+    def hook_line(self):
+        """the stop hook's own line in the log, where follow.sh's are too"""
+        said = [line for line in self.lines('log') if 'at shutdown:' in line]
+        self.assertEqual(len(said), 1, self.read('log'))
+        return said[0]
+
     def armed(self):
         """whether the next boot is sent to kernel.old"""
         return self.read('nextboot.conf') == 'kernel="kernel.old"\n'
@@ -329,6 +357,95 @@ class PinOnly(Follower):
         self.assertFalse(os.path.exists(self.path('run/kernelfollow.armed')))
         self.assertEqual(self.read('log'), '')
         self.assertDidNothingElse()
+
+    def keep(self, name, stamp):
+        """the build a rebuild replaced, kept beside the module"""
+        self.write('boot/modules/%s.ko.prev' % name, 'ELF %s before\n' % name)
+        self.write('boot/modules/%s.ko.prev.kernel' % name, stamp + '\n')
+
+    def test_the_build_kept_beside_it_counts(self):
+        # what loads the module takes .prev on the kernel its stamp names (docs/registering.md)
+        self.register('net', AFTER)
+        self.keep('net', OLD)
+        rc, out, _ = self.pin_only()
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(self.armed())
+        self.assertIn('/boot/kernel.old, which the build kept as net.ko.prev matches', self.read('log'))
+        self.assertDidNothingElse()
+
+    def test_a_stamp_with_no_build_beside_it_does_not(self):
+        self.register('net', AFTER)
+        self.write('boot/modules/net.ko.prev.kernel', OLD + '\n')
+        rc, out, _ = self.pin_only()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.lines('nextboot.calls'), [])
+        self.assertIn('the module does not match /boot/kernel.old either', self.read('log'))
+
+    def test_an_update_given_up_after_the_rebuild_keeps_the_fall_back(self):
+        """A host held on kernel.old, whose module could not be rebuilt for /boot/kernel; an update stages the
+        kernel after it, the module is rebuilt for that one and the build for kernel.old is kept as .prev; and
+        the update is given up. /boot/kernel has no build, kernel.old has the one kept."""
+        self.register('net', OLD)
+        self.follow(TICK='1')
+        self.assertTrue(self.armed())
+        self.fetch(works=True)
+        self.stage(AFTER)
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.read('boot/modules/net.ko.kernel'), AFTER + '\n')
+        self.assertEqual(self.read('boot/modules/net.ko.prev.kernel'), OLD + '\n')
+        os.remove(self.path('update/.kernel.pending'))
+        shutil.rmtree(self.path('update/.sets.pending'))
+        self.fetch(works=False)
+        self.stop(limit=20)
+        self.assertTrue(self.armed(), self.read('log'))
+
+    def test_a_next_boot_somebody_set_since_is_left_as_it_is(self):
+        # none needs the fall-back, or kernel.old is no help: either way it is another's choice by now
+        kept = 'nextboot_enable="YES"\nkernel="kernel.k1"\n'
+        for stamp, status in ((NEXT, 3), (OLDER, 1)):
+            with self.subTest(stamp):
+                self.register('net', stamp)
+                self.write('nextboot.conf', kept)
+                self.write('run/kernelfollow.armed', '%s|%s\n' % (NEXT, BOOTED))
+                self.write('state/pinned', NEXT + '\n')
+                rc, out, _ = self.pin_only()
+                self.assertEqual(rc, status, out)
+                self.assertEqual(self.read('nextboot.conf'), kept)
+                self.assertEqual(self.lines('nextboot.calls'), [])
+                for mark in ('run/kernelfollow.armed', 'state/pinned'):
+                    self.assertFalse(os.path.exists(self.path(mark)))
+                self.assertIn('the next boot is set to another kernel than kernel.old', self.read('log'))
+
+    def test_a_next_boot_somebody_set_goes_to_kernel_old_while_a_module_needs_it(self):
+        self.register('net', OLD)
+        self.write('nextboot.conf', 'nextboot_enable="YES"\nkernel="kernel.k1"\n')
+        rc, out, _ = self.pin_only()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.lines('nextboot.calls'), ['-k kernel.old'])
+        self.assertTrue(self.armed())
+        self.assertDidNothingElse()
+
+    def test_the_check_says_that_it_would_be_left(self):
+        self.register('net', NEXT)
+        self.write('nextboot.conf', 'kernel="kernel.k1"\n')
+        self.write('state/pinned', NEXT + '\n')
+        rc, out, _ = self.follow(DRY='1')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('DRY=1 - would leave the next boot as somebody else has set it since', out)
+        self.assertEqual(self.read('state/pinned'), NEXT + '\n')
+
+    def test_no_help_any_more_it_stays_for_a_module_os_xgs_npu_follows(self):
+        self.register('net', OLDER)
+        self.write('octep/kernel-follow.sh', '# os-xgs-npu is installed\n')
+        self.write('boot/modules/octep.ko', 'ELF octep\n')
+        self.write('boot/modules/octep.ko.kernel', OLD + '\n')
+        self.write('nextboot.conf', 'kernel="kernel.old"\n')
+        self.write('state/pinned', NEXT + '\n')
+        rc, out, _ = self.pin_only()
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(self.armed())
+        self.assertFalse(os.path.exists(self.path('state/pinned')))
 
     def test_it_waits_for_no_lock_another_process_holds(self):
         self.register('net', OLD)
@@ -516,12 +633,6 @@ class WholeRun(Follower):
 class AtShutdown(Follower):
     """The stop hook at the reboot after a kernel update."""
 
-    def hook_line(self):
-        """the stop hook's own line in the log, where follow.sh's are too"""
-        said = [line for line in self.lines('log') if 'at shutdown:' in line]
-        self.assertEqual(len(said), 1, self.read('log'))
-        return said[0]
-
     def test_with_the_lock_held_a_module_built_for_kernel_old_takes_it_and_is_said_to(self):
         self.register('net', OLD)
         self.hold_lock()
@@ -662,6 +773,426 @@ class AtShutdown(Follower):
         self.assertEqual(self.lines('nextboot.calls'), [])
         self.assertIn('cut off after 2s; this plugin did not send the next boot to kernel.old', line)
         self.assertNotIn('every module the network needs', line)
+
+
+class Unfit(Follower):
+    """A kernel whose version names no stable/ branch, or no commit (2026-12-24): its sources cannot be named,
+    so nothing is fetched, built or stamped for it, and a module that does not match is a rebuild that failed.
+    Until then a run that read no branch ended with nothing said of any module and the next boot took that
+    kernel with the module of the one before, and a version with no commit had the branch itself fetched, built
+    against and stamped as matching."""
+
+    def whole_run(self, version, why):
+        self.fetch(works=True)
+        self.kernel('boot/kernel/kernel', version)
+        self.register('net', OLD)
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.lines('fetch.calls'), [], 'it fetched sources')
+        self.assertEqual(self.lines('make.calls'), [], 'it built a module')
+        self.assertEqual(self.read('boot/modules/net.ko.kernel'), OLD + '\n')
+        self.assertTrue(self.armed())
+        self.assertIn('-p daemon.err   not rebuilt: ' + why, self.read('log'))
+        rec = self.result_of('net')
+        self.assertEqual((rec['result'], rec['message'], rec['target']), ('failed', 'not rebuilt: ' + why, version))
+
+    def test_with_no_stable_branch_nothing_is_built_and_kernel_old_is_armed(self):
+        self.whole_run(NOBRANCH, 'the kernel to follow names no stable/ branch')
+
+    def test_with_no_commit_nothing_is_built_and_kernel_old_is_armed(self):
+        self.whole_run(NOCOMMIT, 'the kernel to follow names no commit of its sources in the form this reads')
+
+    def test_the_stop_hook_s_look_arms_it_too(self):
+        for version in (NOBRANCH, NOCOMMIT):
+            with self.subTest(version):
+                self.kernel('boot/kernel/kernel', version)
+                self.register('net', OLD)
+                rc, out, _ = self.follow(PINONLY='1')
+                self.assertEqual(rc, 0, out)
+                self.assertTrue(self.armed())
+                os.remove(self.path('nextboot.conf'))
+
+    def test_still_a_staged_set_it_is_left_to_the_reboot(self):
+        self.fetch(works=True)
+        self.kernel('boot/kernel/kernel', OLD)
+        self.kernel('boot/kernel.old/kernel', OLDER)
+        self.stage(NOBRANCH)
+        self.register('net', OLD)
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('kernel to follow: %s (staged, waiting to be applied)' % NOBRANCH, out)
+        self.assertIn('the stop hook sends the next boot to it at the reboot that follows', out)
+        self.assertFalse(self.armed())
+        self.apply()
+        rc, out, _ = self.follow(PINONLY='1')
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(self.armed())
+
+    def test_over_a_kernel_a_module_is_behind_that_one_is_followed(self):
+        """The set applied, the kernel in /boot is kernel.old, the only one a boot can still fall back to with a
+        module: it is built for, where it can be, while the kernel nothing is built for waits."""
+        for version, why in ((NOBRANCH, 'names no stable/ branch'),
+                             (NOCOMMIT, 'names no commit of its sources in the form this reads')):
+            with self.subTest(version):
+                self.kernel('boot/kernel/kernel', NEXT)
+                self.kernel('boot/kernel.old/kernel', OLD)
+                self.fetch(works=True)
+                self.stage(version)
+                self.register('net', OLD)
+                rc, out, _ = self.follow()
+                self.assertEqual(rc, 0, out)
+                self.assertIn('kernel no module is built for: %s (staged, waiting to be applied): %s' %
+                              (version, why), out)
+                self.assertIn('kernel to follow: %s (%s)' % (NEXT, self.path('boot/kernel/kernel')), out)
+                self.assertEqual(self.read('boot/modules/net.ko.kernel'), NEXT + '\n')
+                # and once it is, the one waiting is said again, with what becomes of the next boot
+                rc, out, _ = self.follow()
+                self.assertIn('kernel to follow: %s (staged' % version, out)
+                self.assertIn('the stop hook sends the next boot to it at the reboot that follows', out)
+                self.apply()
+                rc, out, _ = self.follow(PINONLY='1')
+                self.assertEqual(rc, 0, out)
+                self.assertTrue(self.armed())
+                self.assertEqual(self.read('boot/kernel.old/kernel').strip('\0\n'), NEXT)
+                os.remove(self.path('nextboot.conf'))
+                shutil.rmtree(self.path('boot/modules'))
+                os.makedirs(self.path('boot/modules'))
+
+    def test_not_across_a_major_release(self):
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.kernel('boot/kernel.old/kernel', OLD14)
+        self.register('net', OLD14)
+        rc, out, _ = self.follow(PINONLY='1')
+        self.assertEqual(rc, 1, out)
+        self.assertIn('of another major release', out)
+        self.assertFalse(self.armed())
+
+    def test_a_module_stamped_for_that_kernel_matches_it(self):
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.register('net', NOBRANCH)
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.result_of('net')['result'], 'ok')
+        self.assertEqual(self.lines('nextboot.calls'), [])
+
+    def test_a_module_the_network_does_not_need_arms_nothing(self):
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.register('other', OLD, critical=False)
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.lines('nextboot.calls'), [])
+
+    WHY = 'the kernel to follow names no stable/ branch'
+
+    def test_a_commit_is_the_last_field_of_the_branch_s_word(self):
+        # built from a shallow clone: no count, and a commit all the same
+        self.fetch(works=True)
+        shallow = 'FreeBSD 15.1-RELEASE-p9 stable/26.7-0123456789ab SMP'
+        self.kernel('boot/kernel/kernel', shallow)
+        self.register('net', OLD)
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.read('boot/modules/net.ko.kernel'), shallow + '\n')
+        self.assertEqual(self.lines('fetch.calls'), [shallow])
+
+    def test_what_is_no_commit_is_refused_before_a_fetch(self):
+        self.fetch(works=True)
+        for word in ('stable/26.7-n284400-0123456789ab-dirty:', 'stable/26.7-n284400-custom',
+                     'stable/26.7-n284400-0123456789AB', 'stable/26.7-n284400'):
+            with self.subTest(word):
+                self.kernel('boot/kernel/kernel', 'FreeBSD 15.1-RELEASE-p9 %s SMP' % word)
+                self.register('net', OLD)
+                rc, out, _ = self.follow()
+                self.assertEqual(rc, 1, out)
+                self.assertIn('not rebuilt: the kernel to follow names no commit of its sources', out)
+        self.assertEqual(self.lines('fetch.calls'), [])
+
+    def test_the_next_kernel_is_followed_at_once(self):
+        """The module kept on the kernel before through one it is not rebuilt for: the update after it brings a
+        kernel that names both, and the module is rebuilt for it at that reboot - although the self-check, which
+        looks again only after the reboot, still has the rebuilds switched off for the one before."""
+        self.fetch(works=True)
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.register('net', OLD)
+        self.follow()
+        self.assertTrue(self.armed())
+        self.write('state/selfcheck.json', json.dumps(
+            {'off': {'follow': {'since': 1, 'checks': ['kernel-version'], 'opnsense': '26.7.11'}}}))
+        # the record where the plugin's Python would find it, and its reader
+        os.makedirs(self.path('local/opnsense/scripts/kernelfollow'))
+        shutil.copy(SAFEMODE, self.path('local/opnsense/scripts/kernelfollow/safemode.py'))
+        os.replace(self.path('boot/kernel/kernel'), self.path('boot/kernel.old/kernel'))
+        self.kernel('boot/kernel/kernel', AFTER)
+        rc, out, _ = self.follow(SELFCHECK_RECORD=self.path('state/selfcheck.json'), SELFCHECK_PY=sys.executable)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.read('boot/modules/net.ko.kernel'), AFTER + '\n')
+        self.assertEqual(self.result_of('net')['result'], 'built')
+        self.assertFalse(self.armed())
+
+    def test_a_second_one_in_a_row_lets_go_of_the_fall_back_to_the_first(self):
+        """kernel.old is then the first of the two, which the module matches as little as the second: the next
+        boot takes the kernel just installed, and the stop hook's line is so."""
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.register('net', OLD)
+        self.follow()
+        self.assertTrue(self.armed())
+        os.replace(self.path('boot/kernel/kernel'), self.path('boot/kernel.old/kernel'))
+        self.kernel('boot/kernel/kernel', NOCOMMIT)
+        rc, out, _ = self.stop(limit=20)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(self.armed())
+        self.assertEqual((self.read('state/pinned'), self.read('run/kernelfollow.armed')), ('', ''))
+        self.assertIn('this plugin did not send the next boot to kernel.old', self.hook_line())
+
+    def test_a_nextboot_that_fails_clears_nothing_armed_before(self):
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.register('net', OLD)
+        self.follow()
+        self.assertTrue(self.armed())
+        mark = self.read('run/kernelfollow.armed') + self.read('state/pinned')
+        self.assertTrue(mark)
+        fails = self.stub('nextboot-fails', self.record('nextboot.calls') + 'exit 1')
+        for nextboot in (fails, self.path('bin/none')):
+            with self.subTest(nextboot):
+                rc, out, _ = self.follow(PINONLY='1', NEXTBOOT=nextboot)
+                self.assertEqual(rc, 1, out)
+                self.assertTrue(self.armed())
+                self.assertEqual(self.read('run/kernelfollow.armed') + self.read('state/pinned'), mark)
+                self.assertNotIn('is cleared', out)
+        self.assertNotIn('-D', ' '.join(self.lines('nextboot.calls')))
+
+    def test_what_it_leaves_alone_is_logged_once_a_boot(self):
+        failing = self.stub('nextboot-fails', 'exit 1')
+        for case, old, more in (('kernel.old matches', OLD, {}), ('kernel.old is another', OLDER, {}),
+                                ('kernel.old of another major release', OLD14, {}),
+                                ('no nextboot', OLD, {'NEXTBOOT': self.path('bin/none')}),
+                                ('nextboot fails', OLD, {'NEXTBOOT': failing})):
+            with self.subTest(case):
+                for name in ('log', 'state/said', 'state/pinned', 'run/kernelfollow.armed', 'nextboot.conf'):
+                    self.write(name, '')
+                self.kernel('boot/kernel/kernel', NOBRANCH)
+                self.kernel('boot/kernel.old/kernel', old)
+                self.register('net', OLD14 if old == OLD14 else OLD)
+                rc, out, _ = self.follow(TICK='1', **more)
+                first = self.lines('log')
+                self.assertIn('not rebuilt: ' + self.WHY, '\n'.join(first))
+                for _ in range(2):
+                    rc, out, _ = self.follow(TICK='1', **more)
+                    self.assertEqual(rc, 1, out)
+                    self.assertIn('not rebuilt: ' + self.WHY, out)
+                    self.assertEqual(self.lines('log'), first, 'a later run logged it again')
+                # Follow now, which shows what the run printed on the page
+                rc, out, _ = self.follow(ANYWAY='1', **more)
+                self.assertIn('not rebuilt: ' + self.WHY, out)
+                self.assertEqual(self.lines('log'), first)
+
+    def test_a_fall_back_cleared_by_another_is_armed_again_by_the_next_run(self):
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.register('net', OLD)
+        self.follow(TICK='1')
+        os.remove(self.path('nextboot.conf'))          # os-xgs-npu's follower cleared it
+        self.follow(TICK='1')
+        self.assertTrue(self.armed())
+
+    def test_a_run_for_one_of_them_does_not_keep_the_others_out_of_the_log(self):
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.register('first', OLD, critical=False)
+        self.register('second', OLD, critical=False)
+        self.follow(ONLY='first')
+        self.assertNotIn('second.ko', self.read('log'))
+        self.follow(TICK='1')
+        self.assertIn('second.ko is untouched', self.read('log'))
+
+    def test_the_check_says_what_a_run_would_do_with_the_next_boot(self):
+        for old, said in ((OLD, 'DRY=1 - would send the next boot to kernel.old'),
+                          (OLDER, 'the next boot will load a module built for another kernel, or none')):
+            with self.subTest(old):
+                self.kernel('boot/kernel/kernel', NOBRANCH)
+                self.kernel('boot/kernel.old/kernel', old)
+                self.register('net', OLD)
+                self.register('other', OLD, critical=False)
+                rc, out, _ = self.follow(DRY='1')
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(out.count('DRY=1 - would not rebuild it: ' + self.WHY), 2, out)
+                self.assertEqual(out.count(said), 1, out)
+                self.assertNotIn('would rebuild it for the kernel to follow', out)
+                self.assertNotIn('daemon.err', self.read('log'))
+                self.assertEqual((self.lines('make.calls'), self.lines('nextboot.calls')), ([], []))
+                self.assertFalse(os.path.exists(self.path('state/results/net')))
+
+    def test_the_check_after_a_run_does_not_say_the_fall_back_would_go(self):
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.register('net', OLD)
+        self.follow()
+        self.assertTrue(self.armed())
+        rc, out, _ = self.follow(DRY='1')
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn('would cancel the fall-back', out)
+        # a module built by hand for that kernel matches, and then a run would let it go
+        self.write('boot/modules/net.ko.kernel', NOBRANCH + '\n')
+        rc, out, _ = self.follow(DRY='1')
+        self.assertIn('DRY=1 - would cancel the fall-back to kernel.old this plugin set', out)
+
+    def test_force_leaves_a_module_that_matches_it_as_it_is(self):
+        self.fetch(works=True)
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.register('net', NOBRANCH)
+        rc, out, _ = self.follow(FORCE='1')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('not rebuilt, although FORCE=1 asks for it: ' + self.WHY, out)
+        self.assertEqual(self.result_of('net')['result'], 'ok')
+        self.assertEqual((self.lines('fetch.calls'), self.lines('nextboot.calls')), ([], []))
+        rc, out, _ = self.follow()
+        self.assertNotIn('not rebuilt', out)
+
+    def test_no_sources_are_removed_while_it_runs(self):
+        """Once a kernel has proven itself the sources of the others go: not on a host whose own kernel names no
+        commit to keep."""
+        for name in ('usr/src-26.7-c962f76493b6/sys/sys/param.h', 'share/kernel-sources/src-c962f76493b6.tar.gz'):
+            self.write(name, 'x\n')
+        for version, kept in ((NOBRANCH, True), (AFTER, False)):
+            with self.subTest(version):
+                self.kernel('boot/kernel/kernel', version)
+                self.register('net', version)
+                rc, out, _ = self.follow(UNAME=self.stub('uname-own', 'echo "%s"' % version), SETTLE='0')
+                self.assertEqual(rc, 0, out)
+                there = [os.path.exists(self.path(name)) for name in (
+                    'usr/src-26.7-c962f76493b6', 'share/kernel-sources/src-c962f76493b6.tar.gz')]
+                self.assertEqual(there, [kept, kept])
+
+    def test_the_page_reads_the_same_line(self):
+        spec = importlib.util.spec_from_file_location('kernelfollow_status', STATUS)
+        st = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(st)
+        st.KERNEL, st.WORKPREFIX = self.path('boot/kernel/kernel'), self.path('update')
+        for version in (NOBRANCH, NOCOMMIT, NEXT):
+            with self.subTest(version):
+                self.kernel('boot/kernel/kernel', version)
+                self.assertEqual(st.kernel_to_follow()[0], version)
+
+    def test_the_fetcher_by_hand_asks_for_no_branch(self):
+        self.stub('fetch', self.record('fetch.calls') + 'exit 1')
+        env = dict(self.env(), PATH=self.path('bin') + ':' + os.environ['PATH'], DST=self.path('usr/src'))
+        for version, said in ((NOCOMMIT, 'no commit of its sources, in the form this reads, in'),
+                              (NOBRANCH, 'cannot find a source revision'),
+                              ('FreeBSD 15.1-RELEASE-p9 stable/26.7-beef SMP', 'no commit of its sources')):
+            with self.subTest(version):
+                p = subprocess.run(['/bin/sh', FETCHER, version], env=env, text=True, capture_output=True, timeout=30)
+                self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+                self.assertIn(said, p.stderr)
+                self.assertNotIn('SYSDIR=', p.stdout)
+        self.assertEqual(self.lines('fetch.calls'), [])
+
+
+class Kept(Follower):
+    """A kernel its owner built from a changed tree, "...-dirty" (2026-12-26): what stands in place of its commit is
+    no commit, and its sources are those the owner keeps on the host. fetch-sources.sh itself finds them, the tree or
+    an archive with that word in its name, and nothing is asked of the network."""
+
+    TREE = 'usr/src-26.7-dirty'
+
+    def setUp(self):
+        super().setUp()
+        self.kernel('boot/kernel/kernel', CHANGED)
+        self.register('net', OLD)
+        self.stub('fetch', self.record('fetch.calls') + 'exit 1')
+        # bsdtar takes a pattern of the members to extract as it is, GNU tar only with --wildcards
+        self.stub('tar', 'exec %s --wildcards "$@"' % shutil.which('tar'))
+
+    def keep(self, name):
+        """what the owner put on the host: the tree, or an archive of it"""
+        if name == self.TREE:
+            self.write(name + '/sys/sys/param.h', '/* kept by the owner */\n')
+            return
+        self.write('mine/src/sys/sys/param.h', '/* kept by the owner */\n')
+        os.makedirs(os.path.dirname(self.path(name)), exist_ok=True)
+        with tarfile.open(self.path(name), 'w:gz') as t:
+            t.add(self.path('mine/src'), arcname='src')
+
+    def real(self, **more):
+        """what makes a run use fetch-sources.sh itself"""
+        return dict(dict(FETCH=FETCHER, DST=self.path(self.TREE), SRCPOOL2=self.path('project'), ROOM_MB='1',
+                         PATH=self.path('bin') + ':' + os.environ['PATH']), **more)
+
+    def forget(self):
+        for name in ('usr', 'project', 'share/kernel-sources'):
+            shutil.rmtree(self.path(name), ignore_errors=True)
+        os.remove(self.path('boot/modules/net.ko.kernel'))      # as it is installed, it cannot be written again
+        self.write('boot/modules/net.ko.kernel', OLD + '\n')
+
+    def test_its_modules_are_built_from_the_sources_kept(self):
+        for name in (self.TREE, 'share/kernel-sources/stable-26.7-n284176-c962f76493b6-dirty.tar.gz',
+                     'share/kernel-sources/dirty.tgz', 'project/my-dirty-tree.tar.gz'):
+            for more in ({}, {'NOFETCH': '1'}):
+                with self.subTest(name=name, **more):
+                    self.keep(name)
+                    rc, out, _ = self.follow(**self.real(**more))
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual(self.read('boot/modules/net.ko.kernel'), CHANGED + '\n')
+                    self.assertEqual(self.lines('make.calls')[-1], 'SYSDIR=%s/sys' % self.path(self.TREE))
+                    self.assertEqual(self.result_of('net')['result'], 'built')
+                    self.assertFalse(self.armed())
+                    self.forget()
+        self.assertEqual(self.lines('fetch.calls'), [])
+
+    def test_with_none_kept_it_is_a_kernel_nothing_is_built_for(self):
+        self.keep('share/kernel-sources/src-c962f76493b6.tar.gz')       # the commit's, not the changed tree's
+        rc, out, _ = self.follow(**self.real())
+        self.assertEqual(rc, 1, out)
+        self.assertIn('not rebuilt: the kernel to follow names no commit of its sources', out)
+        self.assertEqual((self.lines('fetch.calls'), self.lines('make.calls')), ([], []))
+        self.assertTrue(self.armed())
+
+    def test_an_archive_that_is_not_one_is_not_made_up_for_by_the_network(self):
+        self.write('share/kernel-sources/dirty.tar.gz', 'no archive\n')
+        rc, out, _ = self.follow(**self.real())
+        self.assertEqual(rc, 1, out)
+        self.assertIn('An archive of the tree it was built from goes in %s, any name with dirty in it.'
+                      % self.path('share/kernel-sources'), out)
+        self.assertEqual((self.lines('fetch.calls'), self.lines('make.calls')), ([], []))
+        self.assertTrue(self.armed())
+
+    def test_it_is_followed_while_a_kernel_nothing_is_built_for_is_staged(self):
+        self.keep('share/kernel-sources/dirty.tar.gz')
+        self.stage(NOBRANCH)
+        rc, out, _ = self.follow(**self.real())
+        self.assertEqual(rc, 0, out)
+        self.assertIn('kernel no module is built for: %s (staged' % NOBRANCH, out)
+        self.assertEqual(self.read('boot/modules/net.ko.kernel'), CHANGED + '\n')
+
+    def test_its_sources_stay_once_it_has_proven_itself(self):
+        """Its own by either name, the commit's and that word's; those of other kernels go."""
+        own = ('share/kernel-sources/dirty.tar.gz', 'share/kernel-sources/src-c962f76493b6.tar.gz',
+               'usr/src-26.7-c962f76493b6/sys/sys/param.h', self.TREE + '/sys/sys/param.h')
+        others = ('share/kernel-sources/src-abbbe67a45e7.tar.gz', 'usr/src-26.7-abbbe67a45e7/sys/sys/param.h')
+        for kept in (True, False):
+            with self.subTest(kept=kept):
+                for name in own + others:
+                    self.write(name, 'x\n')
+                if not kept:
+                    os.remove(self.path(own[0]))
+                    shutil.rmtree(self.path(self.TREE))
+                self.write('boot/modules/net.ko.kernel', CHANGED + '\n')
+                rc, out, _ = self.follow(**self.real(UNAME=self.stub('uname-own', 'echo "%s"' % CHANGED), SETTLE='0'))
+                self.assertEqual(rc, 0, out)
+                self.assertEqual([os.path.exists(self.path(name)) for name in own], [kept, True, True, kept])
+                self.assertEqual([os.path.exists(self.path(name)) for name in others], [False, False])
+
+    def test_the_fetcher_asked_only_whether_they_are_here(self):
+        def looks(version, **more):
+            p = subprocess.run(['/bin/sh', FETCHER, version], env=dict(self.env(), LOOK='1', **self.real(**more)),
+                               text=True, capture_output=True, timeout=30)
+            return p.returncode
+        self.assertEqual(looks(CHANGED), 1)
+        self.keep('share/kernel-sources/dirty.tar.gz')
+        # as much room as the disk will never have: none is asked for, as nothing is written
+        self.assertEqual(looks(CHANGED, ROOM_MB='999999999'), 0)
+        self.assertFalse(os.path.exists(self.path(self.TREE)), 'it unpacked the archive')
+        self.forget()
+        self.keep(self.TREE)
+        self.assertEqual(looks(CHANGED), 0)
+        self.assertEqual(looks(NOCOMMIT), 1)
+        self.assertEqual(self.lines('fetch.calls'), [])
 
 
 class Record(Follower):

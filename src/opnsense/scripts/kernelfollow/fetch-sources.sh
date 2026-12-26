@@ -74,6 +74,23 @@ fi
 
 SHA=${SYS_ID##*-}
 BRANCH=${SYS_ID%%-*}			# e.g. stable/26.7
+# A COMMIT, OR WHAT THE HOST KEEPS (2026-12-26). Every kernel OPNsense builds ends that token with a commit.
+# One its owner built from a changed tree ends it with another word, "...-c962f76493b6-dirty": its sources
+# are where the owner put them, and a tree or an archive here with that word in its name is used as any
+# other. Nothing is asked of GitHub by such a word, nor by the branch alone, "stable/26.7": what it answers
+# for a branch goes on after that kernel's own sources, and a module built from them would be another
+# kernel's.
+COMMIT=
+case "${SHA}" in
+*[!0-9a-f]*) ;;
+???????*) COMMIT=1 ;;
+*) SHA= ;;
+esac
+if [ -z "${SHA}" ] || [ "${SHA}" = "${SYS_ID}" ]; then
+	echo "no commit of its sources, in the form this reads, in: ${KVER}" >&2
+	echo "the sources of a branch are not those of one kernel, so nothing is fetched." >&2
+	exit 1
+fi
 SERIES=${BRANCH#stable/}
 DST=${DST:-/usr/src-${SERIES}-${SHA}}
 URL="https://codeload.github.com/opnsense/src/tar.gz/${SHA}"
@@ -110,7 +127,9 @@ trap 'exit 1' INT TERM HUP
 # before anything is unpacked or fetched.
 : ${ROOM_MB:=800}
 ROOM_KB=$(df -Pk "$(dirname "${DST}")" 2>/dev/null | awk 'NR == 2 {print $4}')
-if [ -n "${ROOM_KB}" ] && [ "${ROOM_KB}" -lt $((ROOM_MB * 1024)) ]; then
+# LOOK=1 asks only whether the sources are here, the tree above or an archive below: nothing is unpacked.
+: ${LOOK:=0}
+if [ "${LOOK}" != 1 ] && [ -n "${ROOM_KB}" ] && [ "${ROOM_KB}" -lt $((ROOM_MB * 1024)) ]; then
 	echo "only $((ROOM_KB / 1024)) MB free in $(dirname "${DST}"), and the sources need ${ROOM_MB} MB:" \
 	    "nothing fetched or unpacked." >&2
 	exit 1
@@ -128,6 +147,7 @@ fi
 for a in "${SRCPOOL}"/*"${SHA}"*.tar.gz "${SRCPOOL}"/*"${SHA}"*.tgz \
     "${SRCPOOL2}"/*"${SHA}"*.tar.gz "${SRCPOOL2}"/*"${SHA}"*.tgz; do
 	[ -f "${a}" ] || continue
+	[ "${LOOK}" != 1 ] || exit 0
 	echo
 	echo "using the copy already here: ${a}"
 	PARTIAL="${DST}.partial"
@@ -150,6 +170,14 @@ for a in "${SRCPOOL}"/*"${SHA}"*.tar.gz "${SRCPOOL}"/*"${SHA}"*.tgz \
 	echo "SYSDIR=${DST}/sys"
 	exit 0
 done
+
+[ "${LOOK}" != 1 ] || exit 1
+if [ -z "${COMMIT}" ]; then
+	echo "no commit of its sources, in the form this reads, in: ${KVER}" >&2
+	echo "nothing is fetched for it. An archive of the tree it was built from goes in ${SRCPOOL}," \
+	    "any name with ${SHA} in it." >&2
+	exit 1
+fi
 
 # Past this point is the network, and NONET=1 forbids it. The installer sets it: a first install
 # must not start a 350 MB download nobody asked for, but it may use anything already on the machine,

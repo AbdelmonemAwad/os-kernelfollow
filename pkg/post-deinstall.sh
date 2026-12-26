@@ -11,7 +11,11 @@
 #
 # Run by pkg(8) after the files of os-kernelfollow have been removed; not during an upgrade. pkg has
 # removed the cron entry and the hooks with the rest. What is left is the entry this plugin made in
-# config.xml, the GUI's caches, and the builds.
+# config.xml, the GUI's caches, the builds, and the self-check's record.
+
+# A self-check still waiting for pkg to end is stopped first: it would find its own files gone, and leave a
+# record that says so. The bracket keeps the pattern from matching a shell that carries this text.
+/bin/pkill -f '/usr/local/opnsense/scripts/[k]ernelfollow/selfcheck' 2> /dev/null || true
 
 if [ -x /usr/local/opnsense/scripts/firmware/register.php ]; then
 	/usr/local/opnsense/scripts/firmware/register.php remove os-kernelfollow > /dev/null 2>&1 || true
@@ -33,6 +37,9 @@ rmdir /usr/local/opnsense/mvc/app/models/OPNsense/KernelFollow/Menu /usr/local/o
 rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /tmp/opnsense_menu_cache.xml
 
 rm -rf /var/db/os-kernelfollow/build
+
+# The self-check's record, so that a later install looks for itself and holds nothing off from before.
+rm -f /var/db/os-kernelfollow/selfcheck.json /var/db/os-kernelfollow/selfcheck.lock
 
 # What pkg never knew of, so never removes (2026-10-29): /usr/local/share/os-kernelfollow - where the
 # self-update keeps what it installed and its output, a package install that took a self-update having

@@ -39,6 +39,14 @@
     "saveFormToEndpoint",
     "stdDialogConfirm"
   ],
+  "texts": {
+    "/usr/local/etc/rc.shutdown": [
+      "/usr/local/etc/rc.syshook stop"
+    ],
+    "/usr/local/opnsense/scripts/firmware/upgrade.sh": [
+      "/usr/local/etc/rc.syshook upgrade"
+    ]
+  },
   "unchecked": {
     "/boot/kernel.old/kernel": "FreeBSD's kernel before an update, as opnsense-update keeps it",
     "/boot/kernel/kernel": "FreeBSD's kernel, as opnsense-update installs it",

@@ -48,3 +48,12 @@ xgs)	echo "Kernel Follower installed: the page is at XGS > Kernel Follower" ;;
 own)	echo "Kernel Follower installed: the page is at System > Kernel Follower" ;;
 *)	echo "Kernel Follower installed; its menu file was not written: run /usr/local/opnsense/scripts/kernelfollow/place-menu.sh" ;;
 esac
+
+# selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json
+# The self-check (selfcheck.py), as after every install or update of the plugin. pkg is still in its
+# transaction here, so it is started detached and waits (--wait) until pkg and OPNsense's firmware run have
+# ended. install/install.sh runs the same.
+if [ -x /usr/local/opnsense/scripts/kernelfollow/selfcheck.py ]; then
+	/usr/sbin/daemon -f /usr/local/opnsense/scripts/kernelfollow/selfcheck.py --after install --wait > /dev/null 2>&1 || true
+fi
+# selfcheck: end

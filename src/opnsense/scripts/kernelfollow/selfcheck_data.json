@@ -1,0 +1,139 @@
+{
+ "kit": 1,
+ "models": [
+  "OPNsense\\KernelFollow\\KernelFollow"
+ ],
+ "opnsense": [
+  {
+   "entry": "/usr/local/etc/rc.configure_plugins",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/etc/rc.d/configd",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/etc/rc.syshook",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/etc/rc.syshook.d/stop",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/etc/rc.syshook.d/upgrade",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/mvc/script/run_migrations.php",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/firmware/register.php",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/firmware/upgrade.sh",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiControllerBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\BaseModel",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\BooleanField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\IntegerField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController::getForm",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController::indexAction",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Backend",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Backend::configdRun",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "/usr/local/etc/rc.shutdown: /usr/local/etc/rc.syshook stop",
+   "part": null,
+   "path": "/usr/local/etc/rc.shutdown",
+   "section": "texts",
+   "text": "/usr/local/etc/rc.syshook stop"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/firmware/upgrade.sh: /usr/local/etc/rc.syshook upgrade",
+   "part": null,
+   "path": "/usr/local/opnsense/scripts/firmware/upgrade.sh",
+   "section": "texts",
+   "text": "/usr/local/etc/rc.syshook upgrade"
+  }
+ ],
+ "own": [
+  "/usr/local/etc/cron.d/kernelfollow",
+  "/usr/local/etc/cron.d/kernelfollow-selfcheck",
+  "/usr/local/etc/rc.syshook.d/start/50-kernelfollow-selfcheck",
+  "/usr/local/etc/rc.syshook.d/stop/21-kernelfollow",
+  "/usr/local/etc/rc.syshook.d/update/50-kernelfollow-selfcheck",
+  "/usr/local/etc/rc.syshook.d/upgrade/30-kernelfollow",
+  "/usr/local/opnsense/mvc/app/library/OPNsense/System/Status/KernelFollowSelfCheckStatus.php",
+  "/usr/local/opnsense/scripts/kernelfollow/fetch-sources.sh",
+  "/usr/local/opnsense/scripts/kernelfollow/follow.sh",
+  "/usr/local/opnsense/scripts/kernelfollow/safemode.py",
+  "/usr/local/opnsense/scripts/kernelfollow/selfcheck.py",
+  "/usr/local/opnsense/scripts/kernelfollow/selfcheck_core.py",
+  "/usr/local/opnsense/scripts/kernelfollow/selfcheck_data.json",
+  "/usr/local/opnsense/scripts/kernelfollow/selfcheck_probe.php",
+  "/usr/local/opnsense/scripts/kernelfollow/status.py",
+  "/usr/local/opnsense/service/conf/actions.d/actions_kernelfollow.conf"
+ ],
+ "parts": {
+  "follow": "the module rebuilds"
+ },
+ "plugin": "os-kernelfollow",
+ "record": "/var/db/os-kernelfollow/selfcheck.json",
+ "services": true,
+ "state_dir": "/var/db/os-kernelfollow",
+ "tag": "kernelfollow",
+ "title": "Kernel Follower"
+}
