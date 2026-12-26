@@ -1363,9 +1363,7 @@ class Check(Follower):
     right after an update of OPNsense, the page showed no answer at all. It says now that nothing is
     registered, the kernel to follow and, where os-xgs-npu's follower is installed, each of its modules
     against that kernel - on the screen only, while the five-minute run stays one directory listing. Only
-    what the stamp says of those modules, and nothing of what that follower would do with the boot; and
-    nothing of a fall-back to kernel.old this plugin set for a module registered before, which a whole
-    run with nothing registered leaves as it is."""
+    what the stamp says of those modules, and nothing of what that follower would do with the boot."""
 
     def os_xgs_npu(self, stamp):
         """os-xgs-npu installed, its octep.ko stamped for the kernel given - or with no stamp, for None"""
@@ -1425,22 +1423,18 @@ class Check(Follower):
         self.assertNotIn('another kernel', out)
         self.assertChangedNothing()
 
-    def test_a_fall_back_this_plugin_set_before_is_neither_said_nor_logged(self):
-        # the last registration taken away while this plugin's marks of a fall-back were set: a whole run
-        # with nothing registered does nothing to them, and the Check promises nothing either
+    def test_a_fall_back_this_plugin_set_before_is_said_and_not_logged(self):
+        # the last registration taken away while this plugin's marks of a fall-back were set: what the next
+        # run does of it (Unregistered, below)
         self.write('state/pinned', OLD + '\n')
         self.write('run/kernelfollow.armed', '%s|%s\n' % (NEXT, BOOTED))
-        for stamp in (NEXT, OLD):
+        for stamp, said in ((NEXT, 'DRY=1 - would cancel the fall-back to kernel.old this plugin set'),
+                            (OLD, 'DRY=1 - would leave the fall-back to kernel.old for octep.ko, built for ' + OLD)):
             self.os_xgs_npu(stamp)
             out = self.check()
-            self.assertNotIn('fall-back', out)
-            self.assertNotIn('would cancel', out)
-            self.assertNotIn('would leave', out)
+            self.assertIn(said + '\n', out)
             self.assertChangedNothing(state=['pinned'])
             self.assertEqual(self.read('run/kernelfollow.armed'), '%s|%s\n' % (NEXT, BOOTED))
-        rc, out, _ = self.follow()
-        self.assertEqual((rc, out), (0, ''))
-        self.assertChangedNothing(state=['pinned'])
 
     def test_a_kernel_it_cannot_read_with_nothing_registered_is_said_and_not_logged(self):
         os.remove(self.path('boot/kernel/kernel'))
@@ -1479,6 +1473,109 @@ class Check(Follower):
                         out.index("octep.ko: %s, followed by os-xgs-npu's own follower here" %
                                   self.path('boot/modules/octep.ko')))
         self.assertIn('  matches the kernel to follow', out)
+
+
+class Unregistered(Follower):
+    """The last registration taken away after its module, which the network needs, could not be rebuilt and
+    the next boot was sent to kernel.old (2026-12-26): nothing here needs that fall-back, and the next run
+    lets it go with its marks - a five-minute run, or the stop hook's PINONLY=1. Until then a run with
+    nothing registered ended before it: the next boot took kernel.old, and the page said for as long as
+    nothing was registered that a module could not be rebuilt."""
+
+    CLEARED = 'the fall-back to kernel.old this plugin set is cleared; the next boot takes /boot/kernel'
+
+    def setUp(self):
+        super().setUp()
+        self.register('net', OLD)
+        rc, out, _ = self.follow(TICK='1')
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(self.armed())
+        self.assertEqual(self.read('state/pinned'), NEXT + '\n')
+        os.remove(self.path('confd/net.conf'))
+        for name in ('log', 'nextboot.calls', 'fetch.calls', 'state/said'):
+            if os.path.exists(self.path(name)):
+                os.remove(self.path(name))
+
+    def marks(self):
+        return [m for m in ('state/pinned', 'run/kernelfollow.armed') if os.path.exists(self.path(m))]
+
+    def assertNothingLeft(self):
+        """and the runs after it are a directory listing again"""
+        self.assertEqual(self.marks(), [])
+        before = self.read('log')
+        for more in ({'TICK': '1'}, {}):
+            self.assertEqual(self.follow(**more)[:2], (0, ''))
+        self.assertEqual(self.follow(PINONLY='1')[:2], (3, ''))
+        self.assertEqual((self.read('log'), self.lines('fetch.calls')), (before, []))
+
+    def test_the_next_five_minute_run_lets_it_go(self):
+        rc, out, _ = self.follow(TICK='1')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.lines('nextboot.calls'), ['-D'])
+        self.assertFalse(self.armed())
+        self.assertEqual(self.lines('log'), ['-t kernelfollow -p daemon.notice ' + self.CLEARED])
+        self.assertNothingLeft()
+
+    def test_the_stop_hook_before_it_does_too(self):
+        rc, out, _ = self.follow(PINONLY='1')
+        self.assertEqual(rc, 3, out)
+        self.assertEqual(self.lines('nextboot.calls'), ['-D'])
+        self.assertFalse(self.armed())
+        self.assertNothingLeft()
+        self.assertEqual(self.stop(limit=20)[0], 0)
+        self.assertNotIn('at shutdown:', self.read('log'))
+
+    def test_the_boot_it_steered_is_over_and_the_mark_goes(self):
+        # nextboot(8) is spent by the boot it steers; what is left is the page's warning
+        os.remove(self.path('nextboot.conf'))
+        os.remove(self.path('run/kernelfollow.armed'))
+        rc, out, _ = self.follow(TICK='1')
+        self.assertEqual(rc, 0, out)
+        self.assertNothingLeft()
+
+    def test_switched_off_in_the_settings_it_goes_as_well(self):
+        rc, out, _ = self.follow(ENABLED='0', TICK='1')
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(self.armed())
+        self.assertNotIn('switched off', self.read('log') + out)
+        self.assertNothingLeft()
+
+    def test_for_a_module_os_xgs_npu_follows_the_marks_alone_go(self):
+        self.write('octep/kernel-follow.sh', '# os-xgs-npu is installed\n')
+        self.write('boot/modules/octep.ko', 'ELF octep\n')
+        self.write('boot/modules/octep.ko.kernel', OLD + '\n')
+        for more, status in (({'TICK': '1'}, 0), ({'PINONLY': '1'}, 3)):
+            with self.subTest(more):
+                self.write('state/pinned', NEXT + '\n')
+                rc, out, _ = self.follow(**more)
+                self.assertEqual(rc, status, out)
+                self.assertTrue(self.armed(), 'the fall-back os-xgs-npu needs is gone')
+                self.assertEqual((self.lines('nextboot.calls'), self.marks()), ([], []))
+                self.assertIn('it stays for octep.ko', self.read('log'))
+
+    def test_a_next_boot_somebody_set_since_stays(self):
+        kept = 'nextboot_enable="YES"\nkernel="kernel.k1"\n'
+        self.write('nextboot.conf', kept)
+        rc, out, _ = self.follow(TICK='1')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.read('nextboot.conf'), self.lines('nextboot.calls')), (kept, []))
+        self.assertNothingLeft()
+
+    def test_another_module_registered_still_needs_it(self):
+        self.register('other', OLD)
+        rc, out, _ = self.follow(PINONLY='1')
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(self.armed())
+        self.assertEqual(self.marks(), ['state/pinned', 'run/kernelfollow.armed'])
+
+    def test_a_kernel_it_cannot_read_changes_nothing(self):
+        os.remove(self.path('boot/kernel/kernel'))
+        for more, status in (({'TICK': '1'}, 0), ({'PINONLY': '1'}, 1)):
+            with self.subTest(more):
+                rc, out, _ = self.follow(**more)
+                self.assertEqual(rc, status, out)
+                self.assertTrue(self.armed())
+                self.assertEqual(self.marks(), ['state/pinned', 'run/kernelfollow.armed'])
 
 
 if __name__ == '__main__':

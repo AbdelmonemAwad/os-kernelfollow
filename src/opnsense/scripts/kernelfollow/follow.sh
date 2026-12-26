@@ -160,16 +160,22 @@ val() {
 # update to OPNsense 26.7.10, Check showed nothing while the page's status listed octep.ko as matching
 # the new kernel. A DRY run with nothing registered reads the kernel to follow, says that nothing is
 # registered here and what follows each of os-xgs-npu's modules (project_said, below), and logs none
-# of it: it is an answer to whoever asked, not an event. Nor does it say what would become of a
-# fall-back to kernel.old this plugin set for a module registered before (unpin_old_kernel, below):
-# a whole run with nothing registered ends above and does nothing to it, so a Check that said it
-# would cancel it would say so at every press while the mark stayed.
+# of it: it is an answer to whoever asked, not an event.
+#
+# A FALL-BACK LEFT BY A MODULE NO LONGER REGISTERED (2026-12-26). The module the network needs could not be
+# rebuilt, the next boot was sent to kernel.old, and then the last registration was taken away. A run ended
+# here all the same: the next boot took kernel.old with nothing here that needs it, and the page went on
+# saying that a module could not be rebuilt for as long as nothing was registered. So a run goes on where
+# one of this plugin's marks is there, to let that fall-back go (unpin_old_kernel, below) and no more -
+# the stop hook's PINONLY=1 as well, and with the plugin switched off in its settings too.
 set -- "${CONFD}"/*.conf
 NONE=0
 if [ ! -f "$1" ]; then
-	[ "${PINONLY}" = 1 ] && exit 3
-	[ "${DRY}" = 1 ] || exit 0
 	NONE=1
+	if [ "${DRY}" != 1 ] && [ ! -f "${STATE}/pinned" ] && [ ! -f "${ARMED}" ]; then
+		[ "${PINONLY}" = 1 ] && exit 3
+		exit 0
+	fi
 fi
 
 # NOTHING TO DO IS SAID ONCE, as os-xgs-npu's follower has said it since 2026-10-28. The cron entry
@@ -197,7 +203,7 @@ said() {
 	    { /bin/mkdir -p "${SAID%/*}" && echo "${SAYING}" > "${SAID}"; } 2>/dev/null
 }
 
-if [ "${ENABLED}" != 1 ] && [ "${ANYWAY}" != 1 ] && [ "${DRY}" != 1 ]; then
+if [ "${NONE}" = 0 ] && [ "${ENABLED}" != 1 ] && [ "${ANYWAY}" != 1 ] && [ "${DRY}" != 1 ]; then
 	SAYING="${BOOTED}|switched off"
 	[ "$(/bin/cat "${SAID}" 2>/dev/null)" = "${SAYING}" ] && quiet=1
 	note "switched off in the settings; nothing followed"
@@ -566,7 +572,7 @@ unpin_old_kernel() {
 		s=$(/bin/cat "${m}.kernel" 2>/dev/null || true)
 		[ "${s}" = "${TARGET}" ] && continue
 		if [ "${DRY}" = 1 ]; then
-			log "DRY=1 - would leave the fall-back to kernel.old for ${m##*/}, built for ${s:-no kernel}"
+			note "DRY=1 - would leave the fall-back to kernel.old for ${m##*/}, built for ${s:-no kernel}"
 			return 0
 		fi
 		/bin/rm -f "${STATE}/pinned" "${ARMED}"
@@ -576,14 +582,14 @@ unpin_old_kernel() {
 	done
 	if [ -f "${NEXTCONF}" ] && ! /usr/bin/grep -q '^kernel="kernel[.]old"' "${NEXTCONF}"; then
 		if [ "${DRY}" = 1 ]; then
-			log "DRY=1 - would leave the next boot as somebody else has set it since"
+			note "DRY=1 - would leave the next boot as somebody else has set it since"
 			return 0
 		fi
 		/bin/rm -f "${STATE}/pinned" "${ARMED}"
 		log "the next boot is set to another kernel than kernel.old since this plugin set it; left as it is"
 		return 0
 	fi
-	[ "${DRY}" = 1 ] && { log "DRY=1 - would cancel the fall-back to kernel.old this plugin set"; return 0; }
+	[ "${DRY}" = 1 ] && { note "DRY=1 - would cancel the fall-back to kernel.old this plugin set"; return 0; }
 	"${NEXTBOOT}" -D > /dev/null 2>&1 || true
 	/bin/rm -f "${STATE}/pinned" "${ARMED}"
 	log "the fall-back to kernel.old this plugin set is cleared; the next boot takes /boot/kernel"
@@ -684,6 +690,12 @@ if [ "${PINONLY}" = 1 ]; then
 	fb=$?
 	[ "${fb}" = 0 ] || [ -n "${NOTSET}" ] || unpin_old_kernel
 	exit "${fb}"
+fi
+
+# Nothing is registered any more: the run came this far for the fall-back alone
+if [ "${NONE}" = 1 ] && [ "${DRY}" != 1 ]; then
+	unpin_old_kernel
+	exit 0
 fi
 
 # ---------------------------------------------------------------- the sources, once a run
@@ -908,8 +920,8 @@ done
 # longer needed - only once the kernel to follow is /boot/kernel itself, not a set still waiting:
 # read from /boot, or since 2026-11-06 a staged set the update has applied during the run (in_boot).
 # Decided by those modules alone (critical_match) since 2026-10-30; a DRY run, which builds nothing,
-# still says what a run that succeeds would do - where something is registered: with nothing
-# registered a whole run never comes here (A DRY RUN GOES ON, above). Where nothing is built (WHYNOT)
+# still says what a run that succeeds would do. With nothing registered a whole run never comes here
+# (A FALL-BACK LEFT, above), and a DRY one says it at its end. Where nothing is built (WHYNOT)
 # a run would leave the modules as they are now, so only what they are now lets the fall-back go.
 if [ "${NONE}" = 0 ] && in_boot; then
 	if [ "${DRY}" = 1 ]; then
@@ -990,7 +1002,10 @@ project_said() {
 	done
 }
 if [ "${DRY}" = 1 ]; then
-	[ "${NONE}" = 1 ] && echo "no module is registered with this plugin (${CONFD} holds no .conf)"
+	if [ "${NONE}" = 1 ]; then
+		echo "no module is registered with this plugin (${CONFD} holds no .conf)"
+		unpin_old_kernel
+	fi
 	project_said
 fi
 [ "${DRY}" = 1 ] && note "DRY=1 - nothing changed"

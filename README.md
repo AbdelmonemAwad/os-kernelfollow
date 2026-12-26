@@ -131,9 +131,9 @@ this plugin:
   gives the same for each module registered here, and on the page since 1.0.6 (2026-11-22);
 - sets `nextboot` to `kernel.old` for a module registered with `CRITICAL=yes` that matches that kernel and
   not the one to follow, as os-xgs-npu does for its own two - over a next boot set to another kernel by
-  hand as well - and cancels only a fall-back it set itself, not where the next boot has been set to
-  another kernel since, and not while `octep.ko` or
-  `npuep.ko` is built for another kernel than the one to follow: `nextboot` holds one fall-back for
+  hand as well - and cancels only a fall-back it set itself, once no module registered needs it or the
+  last registration is gone, not where the next boot has been set to another kernel since, and not while
+  `octep.ko` or `npuep.ko` is built for another kernel than the one to follow: `nextboot` holds one fall-back for
   the whole host, and os-xgs-npu sets the same one, so cancelling this plugin's could cancel
   os-xgs-npu's (since 2026-10-29). The other way round: os-xgs-npu's follower clears `nextboot` once
   it has rebuilt its own module, so a fall-back armed here for a module of another plugin,
