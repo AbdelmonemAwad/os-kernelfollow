@@ -13,6 +13,12 @@ follower.
 Plugin Changelog
 ================
 
+1.0.10
+
+* Self-check at boot and after updates, and no rebuild for a kernel whose
+  sources are not known
+* A fall-back left by a module no longer registered goes at the next run
+
 1.0.9
 
 * Comments only: what the pruning of old kernels' sources waits on, and
