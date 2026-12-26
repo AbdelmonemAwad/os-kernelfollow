@@ -10,7 +10,7 @@
 # rewording these lines, or presenting such a work without them, infringes the author's copyright.
 #
 PLUGIN_NAME=		kernelfollow
-PLUGIN_VERSION=		1.0.9
+PLUGIN_VERSION=		1.0.10
 PLUGIN_COMMENT=		Rebuild out-of-tree kernel modules before the update reboots
 PLUGIN_MAINTAINER=	eg2@live.com
 
