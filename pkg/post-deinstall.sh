@@ -17,6 +17,14 @@
 # record that says so. The bracket keeps the pattern from matching a shell that carries this text.
 /bin/pkill -f '/usr/local/opnsense/scripts/[k]ernelfollow/selfcheck' 2> /dev/null || true
 
+# A release installed over this package brought files pkg does not know of, a hook or a line in cron among
+# them. install/copy-files.sh keeps the list of what it laid down: what pkg left of it goes too.
+if [ -f /usr/local/share/os-kernelfollow/files ]; then
+	while IFS= read -r FILE; do
+		rm -f "/usr/local/${FILE}" "/usr/local/${FILE}.pkgsave"
+	done < /usr/local/share/os-kernelfollow/files
+fi
+
 if [ -x /usr/local/opnsense/scripts/firmware/register.php ]; then
 	/usr/local/opnsense/scripts/firmware/register.php remove os-kernelfollow > /dev/null 2>&1 || true
 fi
@@ -44,8 +52,9 @@ rm -f /var/db/os-kernelfollow/selfcheck.json /var/db/os-kernelfollow/selfcheck.l
 # What pkg never knew of, so never removes (2026-10-29): /usr/local/share/os-kernelfollow - where the
 # self-update keeps what it installed and its output, a package install that took a self-update having
 # run install/install.sh outside pkg, and the pool of carried archives, which install/uninstall.sh
-# has always removed - and the compiled Python that install.sh's syntax check leaves beside the
-# scripts. Without it the scripts' directory is empty, and goes too. Only this plugin's own paths.
+# has always removed - and the compiled Python that an import leaves beside the scripts, as
+# install.sh's syntax check did. Without it the scripts' directory is empty, and goes too. Only this
+# plugin's own paths.
 rm -rf /usr/local/share/os-kernelfollow /usr/local/opnsense/scripts/kernelfollow/__pycache__
 rmdir /usr/local/opnsense/scripts/kernelfollow/i18n/ui /usr/local/opnsense/scripts/kernelfollow/i18n \
     /usr/local/opnsense/scripts/kernelfollow/menu /usr/local/opnsense/scripts/kernelfollow 2>/dev/null || true

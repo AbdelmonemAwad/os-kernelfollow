@@ -23,6 +23,14 @@ rm -f /usr/local/etc/rc.syshook.d/start/50-kernelfollow-selfcheck \
     /usr/local/etc/rc.syshook.d/update/50-kernelfollow-selfcheck \
     /usr/local/etc/cron.d/kernelfollow-selfcheck \
     /usr/local/opnsense/mvc/app/library/OPNsense/System/Status/KernelFollowSelfCheckStatus.php
+# pkg keeps a file it finds in the place of one of its own as <name>.pkgsave, and cron and OPNsense's hooks run
+# whatever lies in their folders: such a copy of a file of the plugin's is taken away.
+rm -f /usr/local/etc/cron.d/kernelfollow.pkgsave \
+    /usr/local/etc/cron.d/kernelfollow-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/start/50-kernelfollow-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/stop/21-kernelfollow.pkgsave \
+    /usr/local/etc/rc.syshook.d/update/50-kernelfollow-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/upgrade/30-kernelfollow.pkgsave
 # selfcheck: end
 
 # the cron entry first, so no tick starts while the rest goes

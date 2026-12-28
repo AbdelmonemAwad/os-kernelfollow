@@ -99,9 +99,9 @@ Rebuilds an out-of-tree FreeBSD kernel module for the kernel an OPNsense update 
   in the middle of a long download still comes up with the module it can load (since 1.0.2,
   2026-10-30; until then only once a rebuild had failed, and for one boot); and cancels that itself
   as soon as every module the network needs is rebuilt, whatever the others did - since 2026-11-06
-  also when the run began while the new kernel was still a staged set - and, at an orderly reboot,
-  where `kernel.old` is no longer a kernel such a module, or the build kept beside it as `.prev`,
-  matches, unless `octep.ko` or `npuep.ko` is built for another kernel than the one to follow (see
+  also when the run began while the new kernel was still a staged set - and, at the next run or
+  orderly reboot, where `kernel.old` is no longer a kernel such a module, or the build kept beside it
+  as `.prev`, matches, unless os-xgs-npu needs it (see
   [Beside os-xgs-npu](#beside-os-xgs-npu)). Never across a FreeBSD major
   release (since 2026-11-06): after a major upgrade - 26.1 to 26.7 is FreeBSD 14.3 to 15.1 -
   `kernel.old` is the old release's kernel, and FreeBSD does not support a userland newer than its
@@ -133,9 +133,13 @@ this plugin:
   gives the same for each module registered here, and on the page since 1.0.6 (2026-11-22);
 - sets `nextboot` to `kernel.old` for a module registered with `CRITICAL=yes` that matches that kernel and
   not the one to follow, as os-xgs-npu does for its own two - over a next boot set to another kernel by
-  hand as well - and cancels only a fall-back it set itself, once no module registered needs it or the
+  hand as well, which the log then names, but not over `kernel.emmc-good`, where os-xgs-npu sends the next
+  boot of an XGS 87 whose `kernel.old` has no driver of its system disk - and cancels only a fall-back it
+  set itself, once no module registered needs it or the
   last registration is gone, not where the next boot has been set to another kernel since, and not while
-  `octep.ko` or `npuep.ko` is built for another kernel than the one to follow: `nextboot` holds one fall-back for
+  os-xgs-npu needs it: while `octep.ko` or `npuep.ko` is built for another kernel than the one to follow and
+  a boot of `kernel.old` finds a build for it, or while os-xgs-npu's own mark
+  (`/var/run/octep-follow.armed`) says that it has set one. `nextboot` holds one fall-back for
   the whole host, and os-xgs-npu sets the same one, so cancelling this plugin's could cancel
   os-xgs-npu's (since 2026-10-29). The other way round: os-xgs-npu's follower clears `nextboot` once
   it has rebuilt its own module, so a fall-back armed here for a module of another plugin,
@@ -324,6 +328,21 @@ kernel to follow and `npuep.ko`, followed by os-xgs-npu, matching it, with nothi
 of a module registered with this plugin were not tried on an appliance; `tools/test-follow.py` holds
 them. 1.0.8 and 1.0.9 change comments and source headers only; the checks passed for each.
 
+On the second XGS 3300, OPNsense 26.7.11, 2026-12-28, 1.0.10 first and then this code, with a small test
+module registered in directories of its own. It was not loaded and no boot was made; `/boot/nextboot.conf`
+and the marks were as before at the end:
+
+- **a rebuild** - with both the module built, installed under its new stamp, the one before kept as `.prev`
+  under `kernel.old`'s stamp, and the fall-back to `kernel.old` cleared;
+- **a module not to be rebuilt, and `kernel.old` another kernel by now** - 1.0.10 left the next boot at
+  `kernel.old`, which the module does not match either; this code lets the fall-back go;
+- **a `nextboot.conf` that cannot be removed** - 1.0.10 said that it is cleared, took its mark away and left
+  the file for good; this code says that it was not removed, keeps the mark, and the next run clears both;
+- **os-xgs-npu has the fall-back too, or has sent the next boot to `kernel.emmc-good`** - 1.0.10 took the
+  first away and wrote over the second; this code leaves both as they are;
+- **the page, a status that does not come** - 1.0.10 drew "Kernel running -" in green; this code says that
+  the status could not be read. Its card of the modules names os-xgs-npu as the one that follows its own.
+
 ## Installation
 
 It is not in the OPNsense plugin repository, so there is no `pkg install os-kernelfollow`. Install one
@@ -350,10 +369,11 @@ of its signed [releases](https://github.com/AbdelmonemAwad/os-kernelfollow/relea
   prints the digest that `release.json` gives as `sha256` - the checks an update makes.
 - **From the release's package** - below.
 
-The installer copies `src/` onto `/usr/local` (the cron entry and the upgrade and stop hooks with it),
-checks the PHP with `php -l` and the Python with `py_compile`, puts the page in the menu
-(`place-menu.sh`: XGS with os-xgs-npu, System without) and records the commit for the self-update. Safe
-to run again: the settings in config.xml are kept. Archives of kernel sources in a `kernel-sources/`
+The installer checks the PHP with `php -l` and the Python with `py_compile` before anything is copied,
+copies `src/` onto `/usr/local` (the cron entry and the upgrade and stop hooks with it), puts the page in
+the menu (`place-menu.sh`: XGS with os-xgs-npu, System without) and records the commit for the
+self-update. Safe to run again: the settings in config.xml are kept, and where the disk has no room for
+the new files, the ones before stay as they were. Archives of kernel sources in a `kernel-sources/`
 folder in the tree it runs from are copied into the pool, so a machine without internet can build.
 The `install/uninstall.sh` of the tree installed, `sh /root/os-kernelfollow-<tag>/install/uninstall.sh`,
 removes the plugin and keeps the registrations, the modules and the sources.
@@ -414,6 +434,8 @@ is released, not before.
 Tested by `tools/test-self-update.py`, which the checks run - releases made and signed in the test with
 throwaway keys: what is taken and refused, and what an update installs - and on an XGS 3300 through the
 *Plugins* tab, with seven other plugins: [the plugins' signed releases, measured](https://github.com/AbdelmonemAwad/os-xgs-npu/blob/main/docs/measurements/signed-plugin-releases-2026-11-07.md).
+How a release is laid down is tested by `tools/test-copy-files.py`: each file whole, by a rename, and none of
+them where the disk has no room for all; and what the package's removal takes of a release installed over it.
 
 ## Where it fits
 
@@ -441,7 +463,8 @@ update, the firewall short of memory or room - is no failure: every part stays a
 a line in the system log says so, and the next hour looks again. What still fails after three hours of that,
 with the library still left out, has failed.
 
-The self-checks of all the plugins installed look one after another, never all at once. The record of the
+The self-checks of all the plugins installed look one after another, so that they do not load the firewall
+together; one that has waited half an hour for its turn looks all the same. The record of the
 last one is `/var/db/os-kernelfollow/selfcheck.json`. It cannot see what no file and no command shows: how OPNsense
 behaves with real traffic.
 
