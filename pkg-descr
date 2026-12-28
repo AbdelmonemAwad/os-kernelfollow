@@ -13,6 +13,30 @@ follower.
 Plugin Changelog
 ================
 
+1.0.11
+
+* Where a module could not be rebuilt, the next boot takes kernel.old.
+  That fall-back is let go within five minutes once kernel.old does not
+  fit the module either, as after a second kernel. The next boot took an
+  older kernel for nothing
+* A fall-back that could not be cleared is said and tried again at the
+  next run. It was logged as cleared, and the next boot still took
+  kernel.old
+* A fall-back os-xgs-npu needs stays, the one for an XGS 87's system
+  disk too
+* A module and the stamp that names its kernel cannot disagree after a
+  run that was cut off or a full disk
+* The page says when its status could not be read, and counts the
+  sources and the modules os-xgs-npu keeps. It drew "Kernel running -"
+  in green
+* An install or an update that stops in the middle leaves the version
+  before in place and running: each file is laid down whole, by a
+  rename. The package's removal takes what a later release brought too
+* A configuration OPNsense is just saving is waited for, five seconds at
+  most: a run went on though the plugin was switched off
+* The self-check looks again where its own record is damaged, and says
+  so where the disk is full
+
 1.0.10
 
 * No module is built any more for a kernel whose sources are not known,

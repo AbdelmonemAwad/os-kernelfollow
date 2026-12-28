@@ -36,7 +36,10 @@
 
 Rebuilds an out-of-tree FreeBSD kernel module for the kernel an OPNsense update installs, before the reboot, and holds the reboot until it is built - so a driver outside OPNsense's own repository is there on the next boot.
 
-> **1.0.9, the latest (2026-12-22).** 1.0.8 and 1.0.9 change comments and source headers only. 1.0.7
+> **1.0.11, the latest (2026-12-28),** lets the fall-back to kernel.old go when that kernel no longer helps,
+> and says when it could not be cleared. 1.0.10 (2026-12-26) brought the [self-check](#self-check) and builds
+> nothing for a kernel whose sources are not known; 1.0.8 and 1.0.9 change comments and source headers
+> only. 1.0.7
 > (2026-11-30) gives the page's **Check** an answer where nothing is registered, 1.0.6 (2026-11-22) the last
 > run of os-xgs-npu's own modules on the page, and 1.0.5 (2026-11-18) a JSON status for each module from
 > `status.py`; since 1.0.4 (2026-11-07) an update is installed only as signed. Each release's notes say what
