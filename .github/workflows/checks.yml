@@ -48,6 +48,16 @@ jobs:
       - name: self-update.py takes a release only as signed
         run: python3 tools/test-self-update.py
 
+      # And how install/install.sh lays a release down: install/copy-files.sh, each file whole, and none of them
+      # where the disk has no room for all; the release keys the release holds and no other; and configd restarted
+      # though another plugin's install restarts it at that moment.
+      - name: A release's files laid down whole or not at all
+        run: python3 tools/test-copy-files.py
+
+      # install/install.sh lays src/ down whole; install/uninstall.sh names what it removes.
+      - name: Every file the installer lays down is removed by the uninstaller
+        run: sh tools/check-uninstall.sh .
+
   syntax:
     name: syntax
     runs-on: ubuntu-latest

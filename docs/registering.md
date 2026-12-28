@@ -30,9 +30,13 @@ that.
 ## What the follower keeps beside the module
 
 - `<MODULE>.kernel` - the kernel the module was built for, as the kernel's banner says it:
-  `FreeBSD 15.1-RELEASE-p1 stable/26.7-n283674-12334a596709 SMP`;
+  `FreeBSD 15.1-RELEASE-p1 stable/26.7-n283674-12334a596709 SMP`. While a build for another kernel is
+  being put in place it names none, `none: another build was being put in place`: a run cut off at that
+  moment leaves no module under the stamp of a kernel it is not built for, and the next run builds it
+  again;
 - `<MODULE>.prev` and `<MODULE>.prev.kernel` - the build it replaced, when that was for another
-  kernel.
+  kernel. The one kept before stays where it is built for a kernel this host has - `/boot/kernel`,
+  `/boot/kernel.old` or the one running - and the one replaced is not.
 
 What loads the module should compare `<MODULE>.kernel` with `uname -v` and refuse a mismatch - a
 module built for another kernel of the same branch loads without complaint and reads moved

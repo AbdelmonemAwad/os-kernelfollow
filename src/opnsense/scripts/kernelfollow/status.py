@@ -41,6 +41,8 @@ import tarfile
 CONFD = '/usr/local/etc/kernelfollow.d'
 STATE = '/var/db/os-kernelfollow'
 SRCPOOL = '/usr/local/share/os-kernelfollow/kernel-sources'
+# os-xgs-npu's own archives, which fetch-sources.sh reads too
+SRCPOOL2 = '/usr/local/share/os-xgs-npu/kernel-sources'
 PROJECT = '/usr/local/opnsense/scripts/octep/kernel-follow.sh'
 PROJECT_MODULES = ('/boot/modules/octep.ko', '/boot/modules/npuep.ko')
 # What os-xgs-npu's follower records of its last run, as follow.sh records each module (its
@@ -189,8 +191,8 @@ def main():
                        for m in PROJECT_MODULES if project and os.path.exists(m)]
     trees = sorted(p for p in glob.glob('/usr/src-*-*')
                    if re.match(r'^src-[0-9][0-9.]*-[0-9a-f]{7,40}$', os.path.basename(p)))
-    pool = [{'file': os.path.basename(p), 'bytes': os.path.getsize(p)}
-            for p in sorted(glob.glob(os.path.join(SRCPOOL, '*.t*gz')))]
+    archives = {os.path.basename(p): p for d in (SRCPOOL2, SRCPOOL) for p in glob.glob(os.path.join(d, '*.t*gz'))}
+    pool = [{'file': name, 'bytes': os.path.getsize(archives[name])} for name in sorted(archives)]
     print(json.dumps({
         'running': running,
         'target': target,

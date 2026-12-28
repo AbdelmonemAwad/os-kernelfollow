@@ -38,9 +38,17 @@ is left alone logged once a boot, and said by Check; such a kernel only staged, 
 it would leave as kernel.old, followed where a module is behind it; and the next kernel that names both
 followed at once, whatever the self-check's record says of this one (Unfit).
 
+And the settings, which a run takes from a config.xml that has its end: one that OPNsense is saving is waited
+for (Settings).
+
 And the build kept beside a module as .prev, which counts for kernel.old as the module does; and the next
 boot set to another kernel by somebody else, which is left as it is when the fall-back is let go, and sent to
 kernel.old while a module the network needs matches that one (PinOnly).
+
+And what a fall-back is let go for, and left for: os-xgs-npu's modules where kernel.old has a build of them,
+its own mark, a nextboot(8) that leaves its file (PinOnly), and one more kernel installed, after which
+kernel.old has a build of nothing (WholeRun); and a module and its stamp put in place together or not at all
+(Install).
 
     python3 tools/test-follow.py
 """
@@ -56,6 +64,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import unittest
 
@@ -87,7 +96,7 @@ BOOTED = '1762400000'
 # the test runs in.
 THEIRS = ('LOCK', 'PINONLY', 'KF_LOCKED', 'PREFIX', 'CONFD', 'STATE', 'FETCH', 'SRCPOOL', 'SRCROOT',
           'KERNEL', 'KERNEL_OLD', 'NEXTBOOT', 'NEXTCONF', 'ARMED', 'WORKPREFIX', 'PENDINGDIR', 'PENDING_KERNEL',
-          'CONF', 'PROJECT', 'PROJECT_MODULES', 'SYSCTL', 'UNAME', 'DRY', 'FORCE', 'NOFETCH', 'ONLY',
+          'CONF', 'PROJECT', 'PROJECT_ARMED', 'PROJECT_MODULES', 'SYSCTL', 'UNAME', 'DRY', 'FORCE', 'NOFETCH', 'ONLY',
           'ANYWAY', 'TICK', 'ENABLED', 'ALLOWFETCH', 'PRUNE', 'SETTLE', 'SAID', 'FOLLOW', 'LIMIT',
           'SELFCHECK_RECORD')
 
@@ -246,6 +255,7 @@ class Follower(unittest.TestCase):
                    FETCH=self.path('bin/fetch-sources.sh'), SRCPOOL=self.path('share/kernel-sources'),
                    SRCROOT=self.path('usr'), WORKPREFIX=self.path('update'), CONF=self.path('config.xml'),
                    PROJECT=self.path('octep/kernel-follow.sh'),
+                   PROJECT_ARMED=self.path('run/octep-follow.armed'),
                    PROJECT_MODULES=' '.join(self.path('boot/modules/%s.ko' % m) for m in ('octep', 'npuep')))
         env.update(more)
         return env
@@ -311,6 +321,15 @@ class Follower(unittest.TestCase):
         """whether the next boot is sent to kernel.old"""
         return self.read('nextboot.conf') == 'kernel="kernel.old"\n'
 
+    def marks(self):
+        """the marks this plugin leaves of a fall-back it has set"""
+        return [m for m in ('state/pinned', 'run/kernelfollow.armed') if os.path.exists(self.path(m))]
+
+    def keep(self, name, stamp):
+        """the build a rebuild replaced, kept beside the module"""
+        self.write('boot/modules/%s.ko.prev' % name, 'ELF %s before\n' % name)
+        self.write('boot/modules/%s.ko.prev.kernel' % name, stamp + '\n')
+
     def at(self, seconds):
         """the time date +%s answers from now on"""
         self.write('now', '%d\n' % seconds)
@@ -357,11 +376,6 @@ class PinOnly(Follower):
         self.assertFalse(os.path.exists(self.path('run/kernelfollow.armed')))
         self.assertEqual(self.read('log'), '')
         self.assertDidNothingElse()
-
-    def keep(self, name, stamp):
-        """the build a rebuild replaced, kept beside the module"""
-        self.write('boot/modules/%s.ko.prev' % name, 'ELF %s before\n' % name)
-        self.write('boot/modules/%s.ko.prev.kernel' % name, stamp + '\n')
 
     def test_the_build_kept_beside_it_counts(self):
         # what loads the module takes .prev on the kernel its stamp names (docs/registering.md)
@@ -424,7 +438,51 @@ class PinOnly(Follower):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.lines('nextboot.calls'), ['-k kernel.old'])
         self.assertTrue(self.armed())
+        self.assertIn('  in place of kernel.k1, which %s named before' % self.path('nextboot.conf'), self.read('log'))
         self.assertDidNothingElse()
+        # and nothing of it where the file named kernel.old already
+        self.write('log', '')
+        self.pin_only()
+        self.assertNotIn('in place of', self.read('log'))
+
+    def test_the_kernel_os_xgs_npu_keeps_for_its_system_disk_is_left(self):
+        """On an XGS 87 whose system disk is its eMMC, os-xgs-npu sends the next boot to kernel.emmc-good where
+        kernel.old has no driver of that disk: kernel.old then would not come up at all."""
+        chosen = 'nextboot_enable="YES"\nkernel="kernel.emmc-good"\n'
+        self.register('net', OLD)
+        self.write('nextboot.conf', chosen)
+        self.write('run/octep-follow.armed', '')
+        rc, out, _ = self.pin_only()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual((self.read('nextboot.conf'), self.lines('nextboot.calls')), (chosen, []))
+        self.assertIn('os-xgs-npu has sent the next boot to kernel.emmc-good', self.read('log'))
+        self.assertEqual(self.marks(), [])
+        # with no mark of this boot, the file is of one gone by
+        os.remove(self.path('run/octep-follow.armed'))
+        rc, out, _ = self.pin_only()
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(self.armed())
+
+    def test_a_nextboot_that_leaves_its_file_has_cleared_nothing(self):
+        """nextboot(8) answers 0 for a file it could not remove: what is so is the file, and the marks stay
+        with it, for the next run to try again."""
+        self.register('net', NEXT)
+        self.write('nextboot.conf', 'kernel="kernel.old"\n')
+        self.write('state/pinned', NEXT + '\n')
+        leaves = self.stub('nextboot-leaves', self.record('nextboot.calls') + 'exit 0')
+        for more, status in (({'PINONLY': '1'}, 3), ({}, 0)):
+            with self.subTest(more):
+                self.write('log', '')
+                rc, out, _ = self.follow(NEXTBOOT=leaves, **more)
+                self.assertEqual(rc, status, out)
+                self.assertEqual(self.marks(), ['state/pinned'])
+                self.assertIn('-p daemon.err %s -D did not remove %s, so the next boot still takes '
+                              '/boot/kernel.old' % (leaves, self.path('nextboot.conf')), self.read('log'))
+                self.assertNotIn('is cleared', self.read('log'))
+        rc, out, _ = self.pin_only()
+        self.assertEqual(rc, 3, out)
+        self.assertEqual((self.armed(), self.marks()), (False, []))
+        self.assertIn('is cleared', self.read('log'))
 
     def test_the_check_says_that_it_would_be_left(self):
         self.register('net', NEXT)
@@ -446,6 +504,63 @@ class PinOnly(Follower):
         self.assertEqual(rc, 1, out)
         self.assertTrue(self.armed())
         self.assertFalse(os.path.exists(self.path('state/pinned')))
+
+    def test_it_stays_for_a_module_of_os_xgs_npu_s_only_where_kernel_old_has_a_build_of_it(self):
+        """octep.ko behind the kernel to follow, registered here or not: a boot of kernel.old that finds no
+        build of it either is one kernel older than the one installed, and no more"""
+        for case, stamp, prev, old, stays in (
+                ('built for kernel.old', OLD, None, OLD, True),
+                ('its .prev is', AFTER, OLD, OLD, True),
+                ('built for neither', OLDER, None, OLD, False),
+                ('and its .prev for neither', AFTER, OLDER, OLD, False),
+                ('no stamp, so it may be built for kernel.old', '', None, OLD, True),
+                ('kernel.old of another major release', OLD14, None, OLD14, False)):
+            for critical in (None, 'octep'):
+                if critical and stays and stamp:
+                    continue            # registered here and helped by it, it is this plugin's own to arm
+                with self.subTest(case, registered=critical):
+                    for name in ('log', 'nextboot.calls', 'confd/octep.conf', 'boot/modules/octep.ko.prev',
+                                 'boot/modules/octep.ko.prev.kernel'):
+                        if os.path.exists(self.path(name)):
+                            os.remove(self.path(name))
+                    self.kernel('boot/kernel.old/kernel', old)
+                    self.register('net', NEXT)
+                    if critical:
+                        self.register(critical, stamp)
+                    self.write('boot/modules/octep.ko', 'ELF octep\n')
+                    self.write('boot/modules/octep.ko.kernel', stamp + '\n')
+                    if prev:
+                        self.keep('octep', prev)
+                    self.write('nextboot.conf', 'kernel="kernel.old"\n')
+                    self.write('state/pinned', NEXT + '\n')
+                    rc, out, _ = self.pin_only()
+                    self.assertEqual(rc, 1 if critical else 3, out)
+                    self.assertEqual((self.armed(), self.marks()), (stays, []))
+                    self.assertEqual(self.lines('nextboot.calls'), [] if stays else ['-D'])
+                    self.assertIn('it stays for octep.ko' if stays else 'is cleared', self.read('log'))
+
+    def test_it_stays_while_os_xgs_npu_s_own_mark_is_there(self):
+        """That mark is of a fall-back its follower has set in this boot and still needs - for octep.ko, or for
+        the driver of the XGS 87's system disk, which nothing here looks at."""
+        self.register('net', NEXT)
+        self.write('octep/kernel-follow.sh', '# os-xgs-npu is installed\n')
+        self.write('boot/modules/octep.ko', 'ELF octep\n')
+        self.write('boot/modules/octep.ko.kernel', NEXT + '\n')
+        self.write('nextboot.conf', 'kernel="kernel.old"\n')
+        self.write('run/octep-follow.armed', '')
+        self.write('state/pinned', NEXT + '\n')
+        rc, out, _ = self.follow(DRY='1')
+        self.assertIn('DRY=1 - would leave the fall-back to kernel.old, which os-xgs-npu has set as well', out)
+        self.assertEqual(self.marks(), ['state/pinned'])
+        for more, status in (({'PINONLY': '1'}, 3), ({}, 0)):
+            with self.subTest(more):
+                self.write('state/pinned', NEXT + '\n')
+                rc, out, _ = self.follow(**more)
+                self.assertEqual(rc, status, out)
+                self.assertTrue(self.armed())
+                self.assertEqual((self.lines('nextboot.calls'), self.marks()), ([], []))
+                self.assertIn('no longer; it stays, as os-xgs-npu has set it as well', self.read('log'))
+        self.assertTrue(os.path.exists(self.path('run/octep-follow.armed')))
 
     def test_it_waits_for_no_lock_another_process_holds(self):
         self.register('net', OLD)
@@ -567,6 +682,48 @@ class PinOnly(Follower):
         self.assertDidNothingElse()
 
 
+class Settings(Follower):
+    """The settings, out of config.xml: whole, being saved - emptied, then written - broken, and not there."""
+
+    ON = ('<?xml version="1.0"?>\n<opnsense>\n  <OPNsense>\n    <Before>\n      <enabled>0</enabled>\n'
+          '    </Before>\n    <KernelFollow version="1.0.0">\n      <general>\n        <enabled>%d</enabled>\n'
+          '      </general>\n    </KernelFollow>\n    <After>\n      <enabled>1</enabled>\n    </After>\n'
+          '  </OPNsense>\n</opnsense>\n')
+
+    def switched_off(self):
+        """Whether a run of cron's with a module registered found the plugin switched off, and its seconds"""
+        self.register('net', OLD)
+        _, out, seconds = self.follow(PINONLY='1')
+        return 'switched off in the settings; nothing followed' in out, seconds
+
+    def test_its_own_section_and_no_other(self):
+        self.write('config.xml', self.ON % 0)
+        self.assertTrue(self.switched_off()[0])
+        self.write('config.xml', self.ON % 1)
+        self.assertFalse(self.switched_off()[0])
+
+    def test_a_save_under_way_is_waited_for(self):
+        for so_far in ('', (self.ON % 0)[:120]):
+            self.write('config.xml', so_far)
+            save = threading.Timer(0.5, self.write, ['config.xml', self.ON % 0])
+            save.start()
+            off, _ = self.switched_off()
+            save.join()
+            self.assertTrue(off, 'taken for never saved, with %d characters of it there' % len(so_far))
+        self.assertEqual(self.lines('nextboot.calls'), [])
+
+    def test_one_that_stays_without_its_end_is_taken_as_it_stands_after_five_seconds(self):
+        self.write('config.xml', (self.ON % 0).replace('</opnsense>\n', ''))
+        off, seconds = self.switched_off()
+        self.assertTrue(off)
+        self.assertTrue(4 < seconds < 20, seconds)
+
+    def test_one_that_is_not_there_is_not_waited_for(self):
+        off, seconds = self.switched_off()
+        self.assertFalse(off)
+        self.assertLess(seconds, 4)
+
+
 class WholeRun(Follower):
     """A whole run, the lock free."""
 
@@ -598,6 +755,71 @@ class WholeRun(Follower):
         self.assertNotIn('falling back would not help', log)
         self.assertNotIn('will load a module built for another kernel', log)
 
+    def test_a_failed_rebuild_for_a_second_kernel_staged_says_how_long_kernel_old_holds(self):
+        """The host held on kernel.old, its module not rebuilt for /boot/kernel, and an update has staged the
+        kernel after that one: applied, it makes kernel.old of the one in /boot now, which nothing is built
+        for. Until then the kernel.old of now still has its module."""
+        self.register('net', OLD)
+        self.stage(AFTER)
+        rc, out, _ = self.follow()
+        log = self.read('log')
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(self.armed())
+        self.assertIn('while the staged kernel is not applied, the next boot takes /boot/kernel.old, which this '
+                      'module matches', log)
+        self.assertIn('once it is, /boot/kernel.old is the kernel in /boot now, which the module does not match: '
+                      'the next boot will load a module built for another kernel, or none', log)
+        self.assertNotIn('the next boot will take /boot/kernel.old', log)
+        self.apply()
+        rc, out, _ = self.follow(PINONLY='1')
+        self.assertEqual(rc, 1, out)
+        self.assertEqual((self.armed(), self.marks()), (False, []))
+
+    def second_kernel(self, version):
+        """a kernel installed over the one in /boot, with no set staged and no reboot between, as opnsense-update
+        -k does by hand"""
+        os.replace(self.path('boot/kernel/kernel'), self.path('boot/kernel.old/kernel'))
+        self.kernel('boot/kernel/kernel', version)
+
+    def test_a_second_kernel_lets_the_fall_back_go_at_the_next_run(self):
+        """kernel.old is the first of the two by then, which nothing here is built for, and the page would go on
+        saying that the next boot takes a kernel the module matches"""
+        for case, version in (('a newer one', AFTER), ('the same one again', NEXT)):
+            with self.subTest(case):
+                self.kernel('boot/kernel/kernel', NEXT)
+                self.kernel('boot/kernel.old/kernel', OLD)
+                self.register('net', OLD)
+                self.follow(TICK='1')
+                self.assertEqual((self.armed(), self.marks()), (True, ['state/pinned', 'run/kernelfollow.armed']))
+                self.second_kernel(version)
+                self.write('log', '')
+                rc, out, _ = self.follow(TICK='1')
+                self.assertEqual(rc, 1, out)
+                self.assertEqual((self.armed(), self.marks()), (False, []))
+                self.assertEqual(self.read('log').count('the fall-back to kernel.old this plugin set is cleared'), 1)
+                self.assertIn('the next boot will load a module built for another kernel, or none', self.read('log'))
+                self.follow(TICK='1')
+                self.assertEqual(self.read('log').count('is cleared'), 1, 'said again with nothing to clear')
+
+    def test_a_fall_back_that_still_helps_is_never_let_go_in_between(self):
+        self.register('net', AFTER)
+        self.keep('net', OLD)
+        self.register('other', OLDER)
+        for more in ({'TICK': '1'}, {'ONLY': 'other'}, {'TICK': '1'}):
+            self.follow(**more)
+            self.assertTrue(self.armed())
+        self.assertEqual(set(self.lines('nextboot.calls')), {'-k kernel.old'})
+
+    def test_the_check_says_that_one_of_no_help_would_go(self):
+        self.kernel('boot/kernel/kernel', NOBRANCH)
+        self.register('net', OLDER)
+        self.write('nextboot.conf', 'kernel="kernel.old"\n')
+        self.write('state/pinned', NEXT + '\n')
+        rc, out, _ = self.follow(DRY='1')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('DRY=1 - would cancel the fall-back to kernel.old this plugin set', out)
+        self.assertEqual((self.armed(), self.marks()), (True, ['state/pinned']))
+
     def test_a_failed_rebuild_for_a_staged_major_release_is_not_left_to_kernel_old(self):
         # at the upgrade hook of a major upgrade: FreeBSD 14 in /boot, 15 staged
         self.kernel('boot/kernel/kernel', OLD14)
@@ -628,6 +850,141 @@ class WholeRun(Follower):
         self.assertIn('the next boot will load a module built for another kernel, or none', log)
         self.assertFalse(os.path.exists(self.path('run/kernelfollow.armed')))
         self.assertFalse(os.path.exists(self.path('state/pinned')))
+
+
+class Install(Follower):
+    """The build put in place of the one before: a module and its stamp are two files, and whatever loads the
+    module goes by the stamp. So a build never stands under the stamp of another kernel, whatever fails or
+    cuts the run off, and the build kept as .prev is whole and under its own."""
+
+    def setUp(self):
+        super().setUp()
+        self.fetch(works=True)
+        self.register('net', OLD)
+
+    MODULE, STAMP = 'boot/modules/net.ko', 'boot/modules/net.ko.kernel'
+
+    def with_stand_in(self, command, body):
+        """follow.sh's copy with one more command of a fixed path replaced"""
+        self.copies.pop('follow.sh', None)
+        with open(self.copy(FOLLOW, 'follow.sh'), encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn(command + ' ', text)
+        self.write('follow.sh', text.replace(command + ' ', self.stub('own-' + os.path.basename(command), body) + ' '))
+
+    def test_a_stamp_that_cannot_be_written_leaves_the_module_as_it_is(self):
+        os.makedirs(self.path(self.STAMP + '.new'))         # as a full disk leaves it: nothing can be written there
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual((self.read(self.MODULE), self.read(self.STAMP)), ('ELF net\n', OLD + '\n'))
+        self.assertIn('could not write the stamp of the new build', self.read('log'))
+        self.assertNotIn('installed ' + self.path(self.MODULE), self.read('log'))
+        self.assertEqual(self.result_of('net')['result'], 'failed')
+        self.assertTrue(self.armed())
+        self.assertFalse(os.path.exists(self.path(self.MODULE + '.new')))
+
+    def test_cut_off_at_any_step_no_build_stands_under_another_kernel_s_stamp(self):
+        """the stop hook's time limit, or the power, between two of the moves"""
+        for step in ('.ko.prev.new', '.ko.kernel.void', '.ko.new', '.ko.kernel.new'):
+            with self.subTest(step):
+                shutil.rmtree(self.path('boot/modules'), ignore_errors=True)
+                self.register('net', OLD)
+                self.with_stand_in('/bin/mv', 'case "$1" in *%s) kill -9 "$PPID"; exit 1 ;; esac\n'
+                                              'exec /bin/mv "$@"' % step)
+                rc, out, _ = self.follow()
+                self.assertNotIn(rc, (0, 1), out)
+                build, stamp = self.read(self.MODULE), self.read(self.STAMP)
+                self.assertIn(build, ('ELF net\n', 'net\n'))
+                self.assertNotEqual((build, stamp), ('net\n', OLD + '\n'), 'the new build under the old stamp')
+                self.assertNotEqual((build, stamp), ('ELF net\n', NEXT + '\n'), 'the old build under the new stamp')
+                # either way kernel.old has a build, the module or the one kept, and the next run puts it right
+                self.copies.pop('follow.sh')
+                self.assertEqual(self.follow(PINONLY='1')[0], 0)
+                rc, out, _ = self.follow()
+                self.assertEqual(rc, 0, out)
+                self.assertEqual((self.read(self.MODULE), self.read(self.STAMP)), ('net\n', NEXT + '\n'))
+                self.assertEqual((self.read(self.MODULE + '.prev'), self.read(self.MODULE + '.prev.kernel')),
+                                 ('ELF net\n', OLD + '\n'))
+                self.assertFalse(self.armed())
+
+    def test_cut_off_once_the_build_replaced_is_kept_it_stands_under_no_other_s_stamp(self):
+        """the build kept before it had a stamp too"""
+        self.keep('net', OLDER)
+        self.with_stand_in('/bin/mv', 'case "$1" in *.ko.prev.new) /bin/mv "$@"; kill -9 "$PPID"; exit 1 ;; esac\n'
+                                      'exec /bin/mv "$@"')
+        rc, out, _ = self.follow()
+        self.assertNotIn(rc, (0, 1), out)
+        self.assertEqual((self.read(self.MODULE + '.prev'), self.read(self.MODULE + '.prev.kernel')), ('ELF net\n', ''))
+        self.copies.pop('follow.sh')
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.read(self.MODULE + '.prev'), self.read(self.MODULE + '.prev.kernel')),
+                         ('ELF net\n', OLD + '\n'))
+
+    def test_a_move_that_fails_leaves_the_module_under_its_own_stamp(self):
+        self.with_stand_in('/bin/mv', 'case "$1" in *.ko.new) exit 1 ;; esac\nexec /bin/mv "$@"')
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual((self.read(self.MODULE), self.read(self.STAMP)), ('ELF net\n', OLD + '\n'))
+        self.assertIn('%s is untouched and still matches %s' % (self.path(self.MODULE), OLD), self.read('log'))
+        self.assertTrue(self.armed())
+
+    def test_a_stamp_that_cannot_be_put_beside_it_is_said_and_no_kernel_s(self):
+        self.with_stand_in('/bin/mv', 'case "$1" in *.ko.kernel.new) exit 1 ;; esac\nexec /bin/mv "$@"')
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.read(self.MODULE), 'net\n')
+        self.assertNotIn(self.read(self.STAMP).strip(), (OLD, NEXT))
+        self.assertIn('its stamp could not be put beside it', self.read('log'))
+        self.assertNotIn('is untouched', self.read('log'))
+        self.assertIn('/boot/kernel.old, which the build kept as net.ko.prev matches', self.read('log'))
+        self.assertEqual(self.result_of('net')['result'], 'failed')
+
+    def test_a_full_disk_leaves_the_build_kept_before_whole(self):
+        self.keep('net', OLDER)
+        self.with_stand_in('/bin/cp', 'for a; do last=$a; done\ncase "${last}" in *.prev*)\n'
+                                      '\tprintf cut > "${last}"; exit 1 ;;\nesac\nexec /bin/cp "$@"')
+        self.follow()
+        self.assertEqual((self.read(self.MODULE + '.prev'), self.read(self.MODULE + '.prev.kernel')),
+                         ('ELF net before\n', OLDER + '\n'))
+        self.assertIn('could not keep the previous module as ' + self.path(self.MODULE) + '.prev', self.read('log'))
+        self.assertEqual([n for n in os.listdir(self.path('boot/modules')) if n.endswith('.new')], [])
+
+    def test_the_build_for_kernel_old_outlives_an_update_given_up(self):
+        """Held on kernel.old, the module rebuilt for a staged kernel and its build for kernel.old kept; the update
+        given up, and the module rebuilt for /boot/kernel: the one replaced is for no kernel in /boot, and the
+        one kept is what a boot of kernel.old needs."""
+        self.stage(AFTER)
+        self.assertEqual(self.follow()[0], 0)
+        self.assertEqual(self.read(self.STAMP), AFTER + '\n')
+        os.remove(self.path('update/.kernel.pending'))
+        shutil.rmtree(self.path('update/.sets.pending'))
+        rc, out, _ = self.follow()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.read(self.STAMP), NEXT + '\n')
+        self.assertEqual((self.read(self.MODULE + '.prev'), self.read(self.MODULE + '.prev.kernel')),
+                         ('ELF net\n', OLD + '\n'))
+
+    def test_the_build_kept_makes_room_unless_it_alone_is_for_a_kernel_here(self):
+        """of /boot/kernel, kernel.old and the one running, which may be another kept aside and booted by name"""
+        for case, stamp, prev, running, kept in (
+                ('both for none', OLDER, OLD14, OLD, OLDER),
+                ('both for one', OLD, AFTER, AFTER, OLD),
+                ('the module for the one running', AFTER, OLD, AFTER, AFTER),
+                ('the one kept for the one running', OLDER, AFTER, AFTER, AFTER),
+                ('the one kept for kernel.old', OLDER, OLD, OLD, OLD)):
+            with self.subTest(case):
+                shutil.rmtree(self.path('boot/modules'), ignore_errors=True)
+                self.register('net', stamp)
+                self.keep('net', prev)
+                self.write('log', '')
+                rc, out, _ = self.follow(UNAME=self.stub('uname-own', 'echo "%s"' % running))
+                self.assertEqual(rc, 0, out)
+                self.assertEqual((self.read(self.MODULE), self.read(self.STAMP)), ('net\n', NEXT + '\n'))
+                self.assertEqual((self.read(self.MODULE + '.prev'), self.read(self.MODULE + '.prev.kernel')),
+                                 ('ELF net\n' if kept == stamp else 'ELF net before\n', kept + '\n'))
+                self.assertIn('kept the previous module as' if kept == stamp else
+                              '.prev stays as it is, built for ' + prev, self.read('log'))
 
 
 class AtShutdown(Follower):
@@ -1496,9 +1853,6 @@ class Unregistered(Follower):
             if os.path.exists(self.path(name)):
                 os.remove(self.path(name))
 
-    def marks(self):
-        return [m for m in ('state/pinned', 'run/kernelfollow.armed') if os.path.exists(self.path(m))]
-
     def assertNothingLeft(self):
         """and the runs after it are a directory listing again"""
         self.assertEqual(self.marks(), [])
@@ -1559,6 +1913,21 @@ class Unregistered(Follower):
         rc, out, _ = self.follow(TICK='1')
         self.assertEqual(rc, 0, out)
         self.assertEqual((self.read('nextboot.conf'), self.lines('nextboot.calls')), (kept, []))
+        self.assertNothingLeft()
+
+    def test_one_that_cannot_be_let_go_is_said_once_and_tried_again(self):
+        leaves = self.stub('nextboot-leaves', self.record('nextboot.calls') + 'exit 0')
+        for _ in range(3):
+            rc, out, _ = self.follow(NEXTBOOT=leaves, TICK='1')
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(self.marks(), ['state/pinned', 'run/kernelfollow.armed'])
+        self.assertEqual(self.lines('nextboot.calls'), ['-D'] * 3)
+        self.assertEqual(self.lines('log'), [
+            '-t kernelfollow -p daemon.err %s -D did not remove %s, so the next boot still takes /boot/kernel.old'
+            % (leaves, self.path('nextboot.conf'))])
+        self.follow(TICK='1')
+        self.assertFalse(self.armed())
+        self.assertEqual(self.lines('log')[1:], ['-t kernelfollow -p daemon.notice ' + self.CLEARED])
         self.assertNothingLeft()
 
     def test_another_module_registered_still_needs_it(self):

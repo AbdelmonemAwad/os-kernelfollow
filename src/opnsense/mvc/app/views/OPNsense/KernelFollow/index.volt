@@ -94,7 +94,8 @@
 
         function draw(data) {
             const $cards = $('#kf-cards').empty();
-            if (!data || data.error) {
+            /* a call that failed hands over an empty object, or the error OPNsense answered with */
+            if (!data || data.error || !data.modules) {
                 $cards.append(card('bad', 'fa-cogs', "{{ lang._('Kernel Follower') }}",
                     "{{ lang._('The status could not be read.') }}", ''));
                 return;
@@ -107,10 +108,13 @@
                                                "{{ lang._('installed, not booted yet') }}")));
             const mine = data.modules.filter(function (m) { return m.followed_by === 'this plugin'; });
             const behind = mine.filter(function (m) { return m.installed && !m.matches; }).length;
+            /* os-xgs-npu's own modules stand in the list below: with none registered here they are the count */
+            const theirs = (data.project_modules || []).length;
             $cards.append(card(!mine.length ? '' : (behind ? 'warn' : 'ok'), 'fa-cube', "{{ lang._('Modules') }}",
-                mine.length ? String(mine.length) : "{{ lang._('none registered') }}",
+                mine.length || theirs ? String(mine.length || theirs) : "{{ lang._('none registered') }}",
                 behind ? behind + ' ' + "{{ lang._('to rebuild') }}" :
-                    (mine.length ? "{{ lang._('all match the next boot') }}" : '')));
+                    (mine.length ? "{{ lang._('all match the next boot') }}" :
+                        (theirs ? "{{ lang._('Followed by') }}: os-xgs-npu" : ''))));
             const bytes = data.pool.reduce(function (n, a) { return n + a.bytes; }, 0);
             $cards.append(card('', 'fa-archive', "{{ lang._('Kernel sources') }}", String(data.trees.length),
                 data.pool.length ? data.pool.length + ' ' + "{{ lang._('archives') }}" + ', ' +
