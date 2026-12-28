@@ -13,6 +13,10 @@ follower.
 Plugin Changelog
 ================
 
+1.0.11
+
+* Let the fall-back to kernel.old go when that kernel no longer helps
+
 1.0.10
 
 * No module is built any more for a kernel whose sources are not known,
