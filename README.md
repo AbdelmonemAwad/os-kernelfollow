@@ -26,6 +26,10 @@
 
 Rebuilds an out-of-tree FreeBSD kernel module for the kernel an OPNsense update installs, before the reboot, and holds the reboot until it is built - so a driver outside OPNsense's own repository is there on the next boot.
 
+**How to use its page**, tab by tab, with pictures and what each value means:
+[the user guide](https://npuforge.org/docs/manual/kernel-follower/), and
+[the same in Arabic](https://npuforge.org/ar/manual/kernel-follower/).
+
 > **1.0.11, the latest (2026-12-28),** lets the fall-back to kernel.old go when that kernel no longer helps,
 > and says when it could not be cleared. 1.0.10 (2026-12-26) brought the [self-check](#self-check) and builds
 > nothing for a kernel whose sources are not known; 1.0.8 and 1.0.9 change comments and source headers
